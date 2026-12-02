@@ -16,6 +16,12 @@ Sequel (~12 s): the wanderer crosses the plaza to the monolith's entrance, where
 wakes up, eyes igniting, and rips the blade out of the stone. The wanderer sets the lantern down and draws a glowing sword.
 Stand-off, cut to black. Watch: `https://zrbalex-lgtm.github.io/animation/monolith2/`
 
+## THE DUEL — fight part 1 of 3 (`monolith3/`)
+~10 s, continuing the stand-off: the guard roars and charges, a ground-splitting overhead smash (slow-mo sidestep),
+counter-slash and clang, a sweep the wanderer ducks under, a rising strike into a blade lock, a spinning slash that tears off
+the guard's pauldron, a backhand that sends the wanderer sliding, and the guard's greatsword igniting. Procedural foot planting,
+blade-trail ribbons, slow motion with matching sound, synthesized drums. Watch: `https://zrbalex-lgtm.github.io/animation/monolith3/`
+
 ---
 
 
