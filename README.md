@@ -11,6 +11,11 @@ Sound (wind, footsteps, drone, rune chimes, boom, choir chord) is synthesised li
 
 Watch: `https://zrbalex-lgtm.github.io/animation/monolith/` (press ▶ — sound on). `?t=8` jumps to second 8.
 
+## THE MONOLITH — Part II (`monolith2/`)
+Sequel (~12 s): the wanderer crosses the plaza to the monolith's entrance, where a dormant undead guard with a greatsword
+wakes up, eyes igniting, and rips the blade out of the stone. The wanderer sets the lantern down and draws a glowing sword.
+Stand-off, cut to black. Watch: `https://zrbalex-lgtm.github.io/animation/monolith2/`
+
 ---
 
 
