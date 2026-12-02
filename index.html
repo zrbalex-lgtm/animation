@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BLOCK CLASH — a blocky action short</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  .bar { position: fixed; left: 0; right: 0; height: 9vh; background: #000; z-index: 8; pointer-events: none; }
+  .bar.top { top: 0; } .bar.bot { bottom: 0; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 4;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,.45) 100%); }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 6; }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 1; pointer-events: none; z-index: 7; }
+  .title { position: fixed; left: 0; right: 0; top: 36%; text-align: center; z-index: 9; pointer-events: none;
+    font-family: Impact, "Arial Black", system-ui, sans-serif; color: #fff; opacity: 0; }
+  .title h1 { margin: 0; font-size: min(14vw, 120px); letter-spacing: .06em;
+    background: linear-gradient(180deg, #ffffff 0%, #8ff3ff 45%, #2d6cdf 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 0 #0b1230) drop-shadow(0 0 22px rgba(95,246,255,.6)); }
+  .title p { margin: .4em 0 0; font-family: system-ui, sans-serif; font-weight: 700; letter-spacing: .35em;
+    font-size: min(3.2vw, 18px); color: #ffe2b0; text-shadow: 0 2px 6px #000; }
+  #end { top: 58%; }
+  #end h1 { background: linear-gradient(180deg, #fff 0%, #ff9b9b 50%, #c0141f 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 0 #1a0508) drop-shadow(0 0 22px rgba(255,59,59,.6)); }
+  #hint { position: fixed; right: 12px; bottom: calc(9vh + 8px); z-index: 9; font: 12px system-ui, sans-serif;
+    color: rgba(255,255,255,.55); pointer-events: none; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff;
+    font: 16px system-ui, sans-serif; z-index: 20; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div class="bar top"></div><div class="bar bot"></div>
+<div id="flash"></div>
+<div id="title" class="title"><h1>BLOCK CLASH</h1><p>AN ORIGINAL BLOCKY SHORT</p></div>
+<div id="end" class="title"><h1>THE END?</h1></div>
+<div id="fade"></div>
+<div id="hint">tap / space: pause &nbsp;·&nbsp; R: restart</div>
+<div id="err">This animation needs WebGL2. Try a newer browser.</div>
+<script>
+"use strict";
+// ============================================================
+// Small matrix library (column-major, WebGL convention)
+// ============================================================
+const D = Math.PI / 180;
+function ident() { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+function mul(a, b) {
+  const o = new Float32Array(16);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += a[i + k * 4] * b[k + j * 4];
+    o[i + j * 4] = s;
+  }
+  return o;
+}
+function T(x, y, z) { const m = ident(); m[12] = x; m[13] = y; m[14] = z; return m; }
+function S(x, y, z) { const m = ident(); m[0] = x; m[5] = y; m[10] = z; return m; }
+function RX(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+function RY(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+function RZ(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+function M(...ms) { return ms.reduce((a, b) => mul(a, b)); }
+function perspective(fovy, aspect, n, f) {
+  const t = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+  m[0] = t / aspect; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+  return m;
+}
+function norm(v) { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function lookAt(e, t, up) {
+  const z = norm([e[0] - t[0], e[1] - t[1], e[2] - t[2]]), x = norm(cross(up, z)), y = cross(z, x);
+  const m = new Float32Array(16);
+  m[0] = x[0]; m[4] = x[1]; m[8] = x[2];
+  m[1] = y[0]; m[5] = y[1]; m[9] = y[2];
+  m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+  m[12] = -dot(x, e); m[13] = -dot(y, e); m[14] = -dot(z, e); m[15] = 1;
+  return m;
+}
+function hex(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+
+// Deterministic pseudo-random numbers (so every playback looks identical)
+function rnd(seed) { const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+
+// ============================================================
+// WebGL setup
+// ============================================================
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true });
+if (!gl) { document.getElementById("err").style.display = "flex"; throw new Error("no webgl2"); }
+
+function shader(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+// Main block shader: lambert + hemisphere light + distance fog
+const boxProg = program(`#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec3 aCol;
+uniform mat4 uM, uVP;
+out vec3 vN; out vec3 vC; out vec3 vW;
+void main() {
+  vec4 w = uM * vec4(aPos, 1.0);
+  vW = w.xyz; vN = mat3(uM) * aNrm; vC = aCol;
+  gl_Position = uVP * w;
+}`, `#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vC; in vec3 vW;
+uniform vec3 uTint, uLight, uCam, uFog;
+uniform float uEmissive, uAlpha, uFogNear, uFogFar, uNoFog;
+out vec4 o;
+void main() {
+  vec3 n = normalize(vN);
+  vec3 base = vC * uTint;
+  float diff = max(dot(n, uLight), 0.0);
+  float hemi = 0.5 + 0.5 * n.y;
+  vec3 lit = base * (0.32 + 0.22 * hemi + 0.62 * diff) * vec3(1.04, 0.98, 0.92);
+  vec3 col = mix(lit, base, uEmissive);
+  float d = length(vW - uCam);
+  float f = clamp((d - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0) * (1.0 - uNoFog);
+  col = mix(col, uFog, f * f * (3.0 - 2.0 * f));
+  o = vec4(col, uAlpha);
+}`);
+
+// Sky gradient (full-screen triangle)
+const skyProg = program(`#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.999, 1.0);
+}`, `#version 300 es
+precision highp float;
+in vec2 vUv; uniform float uPitch; out vec4 o;
+void main() {
+  float y = clamp(vUv.y + uPitch, 0.0, 1.0);
+  vec3 top = vec3(0.09, 0.13, 0.36), mid = vec3(0.95, 0.47, 0.40), hor = vec3(1.0, 0.82, 0.55);
+  vec3 c = y > 0.45 ? mix(mid, top, smoothstep(0.45, 1.0, y)) : mix(hor, mid, smoothstep(0.1, 0.45, y));
+  o = vec4(c, 1.0);
+}`);
+
+const U = {};
+for (const n of ["uM", "uVP", "uTint", "uLight", "uCam", "uFog", "uEmissive", "uAlpha", "uFogNear", "uFogFar", "uNoFog"])
+  U[n] = gl.getUniformLocation(boxProg, n);
+const uPitch = gl.getUniformLocation(skyProg, "uPitch");
+
+// Geometry builder: unit cubes merged into one buffer with per-vertex colour
+const FACES = [
+  [[1, 0, 0], [[.5, -.5, -.5], [.5, .5, -.5], [.5, .5, .5], [.5, -.5, .5]]],
+  [[-1, 0, 0], [[-.5, -.5, .5], [-.5, .5, .5], [-.5, .5, -.5], [-.5, -.5, -.5]]],
+  [[0, 1, 0], [[-.5, .5, -.5], [-.5, .5, .5], [.5, .5, .5], [.5, .5, -.5]]],
+  [[0, -1, 0], [[-.5, -.5, .5], [-.5, -.5, -.5], [.5, -.5, -.5], [.5, -.5, .5]]],
+  [[0, 0, 1], [[.5, -.5, .5], [.5, .5, .5], [-.5, .5, .5], [-.5, -.5, .5]]],
+  [[0, 0, -1], [[-.5, -.5, -.5], [-.5, .5, -.5], [.5, .5, -.5], [.5, -.5, -.5]]],
+];
+function addCube(out, cx, cy, cz, sx, sy, sz, col) {
+  for (const [n, q] of FACES) for (const i of [0, 1, 2, 0, 2, 3]) {
+    const v = q[i];
+    out.push(cx + v[0] * sx, cy + v[1] * sy, cz + v[2] * sz, n[0], n[1], n[2], col[0], col[1], col[2]);
+  }
+}
+function makeMesh(data) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 36, i * 12); }
+  gl.bindVertexArray(null);
+  return { vao, count: data.length / 9 };
+}
+const unitData = []; addCube(unitData, 0, 0, 0, 1, 1, 1, [1, 1, 1]);
+const unitCube = makeMesh(unitData);
+
+// ============================================================
+// World: floating sky islands, trees, clouds, far islands
+// ============================================================
+const GRASS = ["#5fb34a", "#56a943", "#68bb50", "#4f9e3e"].map(hex);
+const DIRT = ["#8a5a35", "#7f5230", "#946140"].map(hex);
+const STONE = ["#7b7d85", "#6e7078", "#878991", "#5f6168"].map(hex);
+const world = [];
+
+function island(cx, cz, R, depth, seed, dst) {
+  for (let l = 0; l < depth; l++) {
+    const r = R * Math.pow(1 - l / depth, 0.75) + (l > 0 ? 0.3 : 0);
+    for (let ix = Math.floor(cx - R) - 1; ix <= Math.ceil(cx + R); ix++)
+      for (let iz = Math.floor(cz - R) - 1; iz <= Math.ceil(cz + R); iz++) {
+        const x = ix + .5, z = iz + .5, d = Math.hypot(x - cx, z - cz);
+        const h = rnd(ix * 13.1 + iz * 7.7 + l * 3.3 + seed);
+        if (d > r + (l > 0 ? (h - .5) * 1.2 : 0)) continue;
+        if (l > 2 && h < 0.12) continue;
+        const pal = l === 0 ? GRASS : l < 3 ? DIRT : STONE;
+        addCube(dst, x, -.5 - l, z, 1, 1, 1, pal[Math.floor(h * pal.length)]);
+      }
+  }
+}
+function tree(x, z, dst, h = 3) {
+  for (let i = 0; i < h; i++) addCube(dst, x, .5 + i, z, 1, 1, 1, hex(i % 2 ? "#6b4a2b" : "#76522f"));
+  const leaf = ["#3e8f3a", "#469c40", "#377f33"].map(hex);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 0; dy < 2; dy++) {
+    if (dy === 1 && Math.abs(dx) + Math.abs(dz) === 2) continue;
+    addCube(dst, x + dx, h + .5 + dy, z + dz, 1, 1, 1, leaf[Math.floor(rnd(dx * 5 + dz * 11 + dy + x) * 3)]);
+  }
+  addCube(dst, x, h + 2.5, z, 1, 1, 1, leaf[0]);
+}
+island(-12, 0.5, 5.2, 7, 1, world);
+island(12, 0.5, 5.2, 7, 2, world);
+tree(-14.5, -2.5, world); tree(-9.5, -3.5, world, 2);
+tree(14.5, -2.5, world); tree(15.5, 3.5, world, 2);
+// Flowers on the grass
+for (let i = 0; i < 26; i++) {
+  const side = i % 2 ? 12 : -12, a = rnd(i * 9.1) * 6.283, r = 1.5 + rnd(i * 3.7) * 3.2;
+  const x = Math.floor(side + Math.cos(a) * r) + .5, z = Math.floor(.5 + Math.sin(a) * r) + .5;
+  if (Math.abs(z - .5) < 1.2) continue; // keep the fighting lane clear
+  addCube(world, x, .15, z, .18, .3, .18, hex(["#ff5b6e", "#ffd447", "#ffffff", "#b77bff"][i % 4]));
+}
+// Far islands
+[[-42, -45, 3.5, 2.5, 1], [38, -55, 4.5, 5, 2], [-20, -80, 6, 9, 3], [55, -20, 3, -3, 4], [-60, -10, 4, 6, 5], [10, -110, 7, 14, 6]]
+  .forEach(([x, z, r, y, s]) => { const tmp = []; island(x, z, r, 5, s * 50, tmp);
+    for (let i = 1; i < tmp.length; i += 9) tmp[i] += y; for (const v of tmp) world.push(v);
+    if (r > 4) { const tr = []; tree(x + .5, z + .5, tr); for (let i = 1; i < tr.length; i += 9) tr[i] += y; for (const v of tr) world.push(v); } });
+// Clouds above and a cloud sea far below
+const CLOUD = hex("#fff6ee");
+for (let i = 0; i < 26; i++) {
+  const x = (rnd(i * 4.1) - .5) * 220, z = -40 - rnd(i * 2.3) * 120, y = 10 + rnd(i * 7.7) * 22;
+  addCube(world, x, y, z, 8 + rnd(i) * 14, 1.6, 5 + rnd(i * 1.9) * 8, CLOUD);
+  addCube(world, x + 3, y + 1, z + 1, 5 + rnd(i * 3) * 6, 1.6, 4, CLOUD);
+}
+for (let i = 0; i < 70; i++) {
+  const x = (rnd(i * 8.3 + 1) - .5) * 260, z = (rnd(i * 5.9 + 2) - .7) * 220, y = -34 - rnd(i * 1.3) * 4;
+  addCube(world, x, y, z, 18 + rnd(i * 2.2) * 20, 3, 12 + rnd(i * 6.6) * 16, CLOUD);
+}
+const worldMesh = makeMesh(world);
+
+// ============================================================
+// Timeline helpers
+// ============================================================
+const END = 40;
+function ease(p, e) { return e === "l" ? p : e === "o" ? 1 - (1 - p) * (1 - p) : e === "i" ? p * p : p * p * (3 - 2 * p); }
+// Keyframe track: [[time, value, easing?], ...]
+function K(keys, t) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (t < b[0]) return a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0]), b[2]);
+  }
+  return keys[keys.length - 1][1];
+}
+function seg(t, a, b) { return Math.min(1, Math.max(0, (t - a) / (b - a))); }
+function jump(t, t0, t1, h) { if (t < t0 || t > t1) return 0; const p = (t - t0) / (t1 - t0); return 4 * h * p * (1 - p); }
+function bump(dt, len) { return dt >= 0 && dt <= len ? Math.sin(Math.PI * dt / len) : 0; }
+
+// Playback speed in story time: slow motion moments
+function rate(t) {
+  if (t > 13.9 && t < 15.5) return 0.22;
+  if (t > 25.1 && t < 26.0) return 0.2;
+  return 1;
+}
+
+// Bridge blocks placed by Bolt
+const BRIDGE = [];
+for (let i = 0; i < 14; i++) BRIDGE.push({ x: -6.5 + i, t: i <= 9 ? 8.3 + i * 0.33 : 15.8 + (i - 10) * 0.25,
+  fall: 31.6 + (13 - i) * 0.14, col: STONE[i % 4] });
+
+// ============================================================
+// Characters
+// ============================================================
+const BOLT_X = [[0, -10.5], [6.4, -10.5], [8.2, -7.4], [11.4, 1.8, "l"], [15.65, 1.8], [16.6, 5.6, "i"], [17.0, 6.5, "l"],
+  [17.7, 9.2, "l"], [18.4, 9.4], [22.0, 9.5], [22.5, 7.6, "o"], [23.7, 7.6], [24.5, 10.4, "i"], [25.6, 12.0, "o"], [40, 12.0]];
+const BOLT_ARM_R = [[16.4, 30], [17.0, 70], [17.7, 30], [18.2, 30], [18.45, 155], [18.72, 60, "l"], [19.2, 60], [19.4, 95],
+  [19.75, 90], [20.0, 160], [20.35, 65, "l"], [20.6, 80], [20.9, 92], [22.0, 92], [22.15, 15, "o"], [23.7, 25], [24.5, -30],
+  [25.0, -35], [25.15, 175, "l"], [25.6, 60], [28.9, 40], [29.4, 185, "o"], [31.6, 185], [32.0, 20], [32.4, 150], [40, 150]];
+const BOLT_ARM_L = [[16.4, 10], [17.7, 25], [24.5, 25], [25.15, -20], [25.6, 20], [29.0, 20], [29.4, 60], [31.6, 60],
+  [32.0, 20], [32.4, 150], [40, 150]];
+const BOLT_SIDE = [[0, 0], [32.0, 0], [32.4, 38], [40, 38]];
+const BOLT_BEND = [[0, 0], [8.0, 0], [8.3, 22], [11.4, 22], [11.7, 5], [13.9, 5], [14.25, -75, "o"], [14.8, -75], [15.4, 0],
+  [15.65, 15], [16.9, 15], [17.0, 5], [18.2, 10], [22.0, 10], [22.15, -25, "o"], [22.9, 0], [24.4, 15], [25.6, 0], [40, 0]];
+const BOLT_YAW = [[0, 90], [32.0, 90], [32.4, -90], [40, -90]];
+const BOLT_HEAD = [[0, 0], [1.5, -6], [3.5, 8], [5.0, 0], [11.4, 0], [11.7, -8], [13.9, 0], [32.4, 0], [32.8, 12], [40, 12]];
+
+const GRIM_X = [[0, 13.5], [16.6, 13.5], [18.4, 11.2], [22.0, 11.2], [22.1, 11.0], [23.7, 11.2], [25.15, 11.4]];
+const GRIM_ARM_R = [[0, 5], [6.3, 5], [6.5, 70], [6.7, 10], [6.9, 70], [7.1, 10], [11.9, 10], [12.2, 90], [12.9, 102],
+  [13.0, 60, "l"], [13.3, 30], [16.3, 30], [18.4, 30], [18.55, 95], [18.9, 90], [19.2, 160], [19.55, 55, "l"], [19.9, 60],
+  [20.1, 95], [20.5, 90], [20.9, 90], [22.0, 90], [22.3, 40], [24.8, 40], [25.1, 95]];
+const GRIM_ARM_L = [[0, 5], [11.5, 5], [11.9, 90], [16.0, 90], [16.3, 10], [18.4, 20], [25.1, 20]];
+const GRIM_SIDE = [[0, 0], [23.0, 0], [23.15, 70], [23.6, 70], [23.8, 0]];
+const GRIM_KICK = [[0, 0], [21.9, 0], [22.05, 85, "o"], [22.4, 0]];
+const GRIM_BEND = [[0, 0], [6.3, 8], [7.1, 8], [7.5, 0], [16.6, 0], [17.0, 10], [23.0, 10], [23.15, -12], [23.7, -12], [23.9, 10]];
+
+function walkLegs(t, track) {
+  const x = K(track, t), v = (K(track, t + .02) - K(track, t - .02)) / .04;
+  const amp = Math.min(1, Math.abs(v) / 2) * 42;
+  return Math.sin(x * 2.6) * amp;
+}
+
+function boltState(t) {
+  const x = K(BOLT_X, t);
+  const y = jump(t, 17.0, 17.7, 1.3) + jump(t, 22.0, 22.5, .45) + jump(t, 24.5, 25.6, 2.0);
+  let leg = walkLegs(t, BOLT_X), legL = leg, legR = -leg;
+  if (y > .05) { legL = 35; legR = -20; }
+  let armR, armL;
+  const sword = t >= 16.4;
+  if (!sword) {
+    let pulse = 0;
+    for (const b of BRIDGE) pulse = Math.max(pulse, bump(t - b.t + .12, .3));
+    const bridging = (t > 8.2 && t < 11.5) || (t > 15.6 && t < 16.8);
+    armR = bridging ? 35 + 50 * pulse : -leg * .8 + Math.sin(t * 2) * 3;
+    armL = bridging ? 10 + (t > 13.9 && t < 15.4 ? 50 : 0) : -leg * -.8;
+  } else {
+    armR = K(BOLT_ARM_R, t); armL = K(BOLT_ARM_L, t);
+  }
+  return {
+    x, y, z: .5, yaw: K(BOLT_YAW, t) * D, bend: K(BOLT_BEND, t) * D,
+    pitch: t > 25.2 && t < 25.6 ? seg(t, 25.2, 25.6) * Math.PI * 2 : 0,
+    head: K(BOLT_HEAD, t) * D, armR: armR * D, armL: armL * D, sideR: K(BOLT_SIDE, t) * D, sideL: K(BOLT_SIDE, t) * D,
+    legL: legL * D, legR: legR * D, sword, block: !sword && ((t > 8.2 && t < 11.5) || (t > 15.6 && t < 16.4)),
+    pal: PAL_BOLT,
+  };
+}
+
+function grimState(t) {
+  let x = K(GRIM_X, t), y = jump(t, 6.6, 6.95, .5) + jump(t, 7.2, 7.55, .5) + jump(t, 23.05, 23.35, .4) + jump(t, 23.4, 23.7, .4);
+  let pitch = 0, yaw = -90 * D, head = 0;
+  let leg = walkLegs(t, GRIM_X), legL = leg, legR = -leg + K(GRIM_KICK, t);
+  let armR = K(GRIM_ARM_R, t), armL = K(GRIM_ARM_L, t), side = K(GRIM_SIDE, t);
+  if (t >= 25.15 && t < 35) {
+    const dt = t - 25.15;
+    x = 11.4 + 5 * dt; y = 9 * dt - 7 * dt * dt; pitch = -dt * 540 * D;
+    legL = 40 * Math.sin(dt * 20); legR = -legL; armR = 150 + 30 * Math.sin(dt * 17); armL = 150 - 30 * Math.sin(dt * 17); side = 30;
+  }
+  if (t >= 35) { // climbing back up at the far edge
+    x = 17.45; y = K([[36.3, -2.2], [36.8, -1.15, "o"], [40, -1.15]], t); yaw = -90 * D;
+    armR = armL = 175; side = -8; legL = legR = 0; head = K([[37.6, 0], [37.8, -10], [40, -10]], t) * D;
+  }
+  return {
+    x, y, z: .5, yaw, bend: K(GRIM_BEND, t) * D * (t < 25.15 ? 1 : 0), pitch, head,
+    armR: armR * D, armL: armL * D, sideR: side * D, sideL: side * D, legL: legL * D, legR: legR * D,
+    sword: t >= 16.4 && t < 25.15, bow: t > 11.5 && t < 16.2, pal: PAL_GRIM,
+  };
+}
+
+const PAL_BOLT = {
+  skin: hex("#e2ad80"), body: hex("#2d6cdf"), trim: hex("#1b4fae"), legs: hex("#1d2a44"), shoe: hex("#111522"),
+  hair: hex("#3a2616"), glow: hex("#5ff6ff"), hand: hex("#e2ad80"), blade: hex("#5ff6ff"), hilt: hex("#2b2f3a"),
+};
+const PAL_GRIM = {
+  skin: hex("#1a1a1f"), body: hex("#3a3a44"), trim: hex("#b3202a"), legs: hex("#2a2a30"), shoe: hex("#121215"),
+  hair: hex("#b3202a"), glow: hex("#ff3b3b"), hand: hex("#24242a"), blade: hex("#ff3b3b"), hilt: hex("#141418"),
+};
+
+// ============================================================
+// Draw list
+// ============================================================
+let drawList = [];
+function box(m, col, opt = {}) { drawList.push({ m, col, em: opt.em ? 1 : 0, glow: opt.glow || 0, alpha: opt.alpha || 1 }); }
+function part(base, x, y, z, sx, sy, sz, col, opt) { box(M(base, T(x, y, z), S(sx, sy, sz)), col, opt); }
+
+function drawChar(c, isBolt) {
+  const p = c.pal;
+  const root = M(T(c.x, c.y + .9, c.z), RY(c.yaw), RX(c.pitch));
+  // Legs (pivot at hips)
+  for (const [sx, a] of [[.13, c.legL], [-.13, c.legR]]) {
+    const L = M(root, T(sx, -.15, 0), RX(-a));
+    part(L, 0, -.33, 0, .24, .62, .24, p.legs);
+    part(L, 0, -.68, .02, .26, .14, .28, p.shoe);
+  }
+  // Upper body bends at the hips
+  const up = M(root, T(0, -.15, 0), RX(c.bend), T(0, .15, 0));
+  part(up, 0, .225, 0, .5, .75, .28, p.body);
+  part(up, 0, -.12, 0, .52, .08, .3, p.trim);
+  if (isBolt) { part(up, 0, .5, -.16, .44, .3, .06, p.trim); }      // hood
+  else { part(up, .3, .58, 0, .2, .14, .34, p.trim); part(up, -.3, .58, 0, .2, .14, .34, p.trim); } // shoulder pads
+  // Head
+  const H = M(up, T(0, .6, 0), RX(c.head));
+  part(H, 0, .25, 0, .5, .5, .5, p.skin);
+  part(H, 0, .52, -.02, .54, .1, .54, p.hair);
+  if (isBolt) {
+    part(H, 0, .3, .255, .44, .1, .03, p.glow, { em: 1, glow: 1 });
+    part(H, 0, .12, .255, .16, .04, .02, hex("#9b6a4a"));
+  } else {
+    part(H, .11, .29, .255, .13, .05, .03, p.glow, { em: 1, glow: 1 });
+    part(H, -.11, .29, .255, .13, .05, .03, p.glow, { em: 1, glow: 1 });
+    part(H, 0, .6, 0, .08, .14, .42, p.trim);
+  }
+  // Arms: side angle (outward) then forward swing; right arm is on -x
+  const armR = M(up, T(-.36, .55, 0), RZ(-c.sideR), RX(-c.armR));
+  const armL = M(up, T(.36, .55, 0), RZ(c.sideL), RX(-c.armL));
+  for (const A of [armR, armL]) {
+    part(A, 0, -.3, 0, .22, .6, .22, p.body);
+    part(A, 0, -.66, 0, .23, .14, .23, p.hand);
+  }
+  if (c.sword) {
+    part(armR, 0, -.68, .02, .08, .08, .28, p.hilt);
+    part(armR, 0, -.68, .2, .32, .08, .08, p.hilt);
+    part(armR, 0, -.68, .75, .07, .13, 1.0, p.blade, { em: 1, glow: 1 });
+  }
+  if (c.block) part(armR, 0, -.72, .18, .3, .3, .3, STONE[1]);
+  if (c.bow) {
+    part(armL, 0, -.7, 0, .07, .07, 1.2, hex("#6b4a2b"));
+    part(armL, 0, -.62, .6, .07, .1, .07, hex("#6b4a2b"));
+    part(armL, 0, -.62, -.6, .07, .1, .07, hex("#6b4a2b"));
+  }
+}
+
+function groundAt(x, z, t) {
+  if (Math.abs(z - .5) < .7) for (const b of BRIDGE) if (Math.abs(x - b.x) < .55 && t >= b.t && t < b.fall) return 0;
+  for (const cx of [-12, 12]) if (Math.hypot(x - cx, z - .5) < 5.0) return 0;
+  return null;
+}
+function shadow(c, t) {
+  const g = groundAt(c.x, c.z, t); if (g === null || c.y < -0.1) return;
+  const s = Math.max(.3, 1 - c.y * .25);
+  box(M(T(c.x, g + .015, c.z), RY(c.yaw), S(.8 * s, .01, .55 * s)), [0, 0, 0], { alpha: .35 });
+}
+
+// Particle bursts, computed from event lists so seeking works
+const BURSTS = [];
+function burst(t, p, n, o) { BURSTS.push({ t, p, n, spd: 3, life: .5, size: .12, grav: 9, col: hex("#cfc6b8"), spark: false, seed: BURSTS.length * 17, up: 1, ...o }); }
+for (const b of BRIDGE) burst(b.t, [b.x, 0, .5], 6, { spd: 2, life: .45, col: hex("#a9a39a") });
+for (const t of [18.75, 19.55, 20.35]) burst(t, null, 18, { spark: true, spd: 6, life: .45, size: .08, col: hex("#fff2a0"), grav: 6 });
+for (let t = 20.9; t < 22.0; t += .09) burst(t, null, 4, { spark: true, spd: 4, life: .35, size: .07, col: hex("#bff9ff"), grav: 4 });
+burst(25.15, null, 40, { spark: true, spd: 9, life: .9, size: .11, col: hex("#ffd060"), grav: 5 });
+burst(25.15, null, 22, { spark: true, spd: 6, life: .9, size: .1, col: hex("#ff3b3b"), grav: 3 });
+burst(17.7, [9.2, 0, .5], 10, { spd: 2.5, life: .5 });
+for (let t = 22.1; t < 22.6; t += .1) burst(t, "bolt", 3, { spd: 1.5, life: .4 });
+burst(25.6, [12, 0, .5], 12, { spd: 3, life: .55 });
+burst(13.0, [12.9, 1.4, .5], 8, { spark: true, spd: 2, life: .4, size: .06, col: hex("#ffffff"), grav: 0 });
+
+function drawBursts(t, bolt, grim) {
+  for (const e of BURSTS) {
+    const dt = t - e.t; if (dt < 0 || dt > e.life) continue;
+    let p = e.p;
+    if (p === null) p = [(K(BOLT_X, e.t) + K(GRIM_X, e.t)) / 2, 1.5, .5];
+    if (p === "bolt") p = [K(BOLT_X, e.t), 0, .5];
+    for (let i = 0; i < e.n; i++) {
+      const a = rnd(e.seed + i) * 6.283, b = (rnd(e.seed + i * 3.1) - .3) * 2.2, s = e.spd * (.4 + rnd(e.seed + i * 7.7) * .8);
+      const v = [Math.cos(a) * Math.cos(b) * s, Math.abs(Math.sin(b)) * s * e.up + 1, Math.sin(a) * Math.cos(b) * s];
+      const k = 1 - dt / e.life, sz = e.size * (e.spark ? k : (.5 + k));
+      box(M(T(p[0] + v[0] * dt, p[1] + v[1] * dt - .5 * e.grav * dt * dt, p[2] + v[2] * dt), RY(a), S(sz, sz, sz * (e.spark ? 2.5 : 1))),
+        e.col, { em: e.spark, glow: e.spark ? 1 : 0 });
+    }
+  }
+}
+
+// Camera shake and white flashes
+const SHAKES = [[17.7, .08], [18.75, .06], [19.55, .06], [20.35, .07], [22.05, .12], [25.15, .35], [25.6, .1]];
+const FLASHES = [[18.75, .22], [19.55, .22], [20.35, .28], [25.15, .85]];
+function shakeAt(t) {
+  let a = 0;
+  for (const [t0, amp] of SHAKES) { const dt = t - t0; if (dt >= 0 && dt < .6) a += amp * Math.exp(-dt * 7); }
+  if (t > 20.9 && t < 22) a += .03;
+  return [Math.sin(t * 91) * a, Math.sin(t * 77 + 1) * a, Math.sin(t * 63 + 2) * a];
+}
+function flashAt(t) {
+  let f = 0;
+  for (const [t0, a] of FLASHES) { const dt = t - t0; if (dt >= 0 && dt < .35) f = Math.max(f, a * (1 - dt / .35)); }
+  return f;
+}
+
+// ============================================================
+// Camera shots (hard cuts, like an edited film)
+// ============================================================
+function camAt(t, bolt, grim) {
+  const bx = bolt.x;
+  if (t < 4) { const p = t / 4, a = .75 - .45 * p, R = 30 - 4 * p;
+    return { e: [Math.sin(a) * R, 12 - 6 * p, Math.cos(a) * R], t: [0, -1, 0], fov: 50 }; }
+  if (t < 6) { const p = seg(t, 4, 6); return { e: [-10.5 + 3 - .5 * p, 1.8, .5 + 2.4 - .5 * p], t: [-10.5, 1.45, .5], fov: 40 }; }
+  if (t < 8) { const p = seg(t, 6, 8); return { e: [13.5 - 3.4 + .3 * p, 1.3, .5 - 2.8 + .3 * p], t: [13.5, 1.2 + grim.y * .5, .5], fov: 42 }; }
+  if (t < 11.4) return { e: [bx + .5, 2.2, 8.5], t: [bx + 1.2, .3, .5], fov: 45 };
+  if (t < 13.9) { const p = seg(t, 11.4, 13.9); return { e: [17.2, 2.5, -1.4], t: [K(BOLT_X, t), 1.0, .5], fov: 30 - 7 * ease(p) }; }
+  if (t < 15.6) { const a = Math.PI * (.35 + .5 * seg(t, 13.9, 15.6)); return { e: [bx + Math.cos(a) * 4, 1.4, .5 + Math.sin(a) * 4], t: [bx, 1.1, .5], fov: 45 }; }
+  if (t < 17.8) return { e: [bx + 3.5, .6, 3.5], t: [bx, 1.0 + bolt.y * .6, .5], fov: 50 };
+  if (t < 22) { const z = 6.5 - 3.4 * ease(seg(t, 20.9, 22)); return { e: [10.3, 1.9, z], t: [10.3, 1.25, .5], fov: 42 }; }
+  if (t < 24.4) return { e: [9.6, 2.6, 8.5], t: [9.8, .9, .5], fov: 45 };
+  if (t < 26) return { e: [9.2, .25, 3.4], t: [11.2, 2.3, .5], fov: 55 };
+  if (t < 29) { const gy = Math.max(grim.y, -7); return { e: [Math.min(grim.x, 22) - 3.5, gy + 4.5, 4.5], t: [grim.x, grim.y + .8, .5], fov: 50 }; }
+  if (t < 31.2) return { e: [15, .5, 2.1], t: [12, 1.6, .5], fov: 45 };
+  if (t < 35) return { e: [1, 5, 17], t: [3, -1.5, .5], fov: 50 };
+  return { e: [13.5, 1.4, 3.2], t: [17, .2, .5], fov: 40 };
+}
+
+// ============================================================
+// Render one frame for story time t
+// ============================================================
+const LIGHT = norm([.5, .85, .6]);
+const FOG = hex("#f2b58c");
+const SUN = hex("#fff1b8");
+function render(t) {
+  const W = canvas.width, Hh = canvas.height;
+  gl.viewport(0, 0, W, Hh);
+  const bolt = boltState(t), grim = grimState(t);
+  const cam = camAt(t, bolt, grim), sh = shakeAt(t);
+  const eye = [cam.e[0] + sh[0], cam.e[1] + sh[1], cam.e[2] + sh[2]];
+  const VP = mul(perspective(cam.fov * D, W / Hh, .1, 400), lookAt(eye, cam.t, [0, 1, 0]));
+  const look = norm([cam.t[0] - eye[0], cam.t[1] - eye[1], cam.t[2] - eye[2]]);
+
+  // Sky
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  gl.useProgram(skyProg); gl.uniform1f(uPitch, look[1] * .8);
+  gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(boxProg);
+  gl.uniformMatrix4fv(U.uVP, false, VP);
+  gl.uniform3fv(U.uLight, LIGHT); gl.uniform3fv(U.uCam, eye); gl.uniform3fv(U.uFog, FOG);
+  gl.uniform1f(U.uFogNear, 35); gl.uniform1f(U.uFogFar, 170);
+
+  // Sun (no fog) far behind the scene
+  gl.uniform1f(U.uNoFog, 1);
+  drawMesh(unitCube, M(T(25, 28, -170), S(16, 16, 1)), SUN, 1, 1);
+  gl.uniform1f(U.uNoFog, 0);
+
+  // Static world
+  drawMesh(worldMesh, ident(), [1, 1, 1], 0, 1);
+
+  // Dynamic objects
+  drawList = [];
+  for (const b of BRIDGE) {
+    if (t < b.t) continue;
+    const pop = Math.min(1, (t - b.t) / .08);
+    if (t < b.fall) box(M(T(b.x, -.5, .5), S(pop, pop, pop)), b.col);
+    else { const dt = t - b.fall; box(M(T(b.x, -.5 - 4.9 * dt * dt, .5), RZ(dt * (rnd(b.x) - .5) * 4), RX(dt * 2)), b.col); }
+  }
+  drawChar(bolt, true);
+  if (t < 29 || t >= 36.2) drawChar(grim, false);
+  // Arrow
+  if (t >= 13.0 && t < 17) {
+    const ax = 12.6 - (t - 13.0) * 7.5;
+    if (ax > -30) {
+      box(M(T(ax, 1.5, .5), S(1.0, .05, .05)), hex("#7a5534"));
+      box(M(T(ax - .55, 1.5, .5), S(.16, .1, .1)), hex("#cfd6de"));
+      box(M(T(ax + .45, 1.5, .5), S(.2, .14, .03)), hex("#ffffff"));
+      box(M(T(ax + 1.2, 1.5, .5), S(1.6, .03, .03)), hex("#ffffff"), { em: 1, glow: 1 });
+    }
+  }
+  drawBursts(t, bolt, grim);
+
+  const glow = [];
+  for (const d of drawList) { if (d.alpha < 1) continue; drawMesh(unitCube, d.m, d.col, d.em, 1); if (d.glow) glow.push(d); }
+  // Transparent pass: blob shadows, then additive glow halos
+  drawList = [];
+  shadow(bolt, t); if (t < 25.15) shadow(grim, t);
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  for (const d of drawList) drawMesh(unitCube, d.m, d.col, 1, d.alpha);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  for (const d of glow) {
+    drawMesh(unitCube, mul(d.m, S(1.7, 1.7, 1.1)), d.col, 1, .13);
+  }
+  gl.depthMask(true); gl.disable(gl.BLEND);
+
+  // HTML overlays
+  setOpacity("flash", flashAt(t));
+  setOpacity("fade", Math.max(1 - seg(t, 0, .7), seg(t, 38.6, 39.6)));
+  setOpacity("title", t < 4 ? Math.min(seg(t, .4, 1.2), 1 - seg(t, 3.0, 3.7)) : 0);
+  setOpacity("end", Math.min(seg(t, 36.9, 37.4), 1 - seg(t, 38.6, 39.2)));
+  document.getElementById("title").style.transform = `scale(${1 + seg(t, 0, 4) * .08})`;
+}
+function drawMesh(mesh, m, tint, em, alpha) {
+  gl.uniformMatrix4fv(U.uM, false, m); gl.uniform3fv(U.uTint, tint);
+  gl.uniform1f(U.uEmissive, em); gl.uniform1f(U.uAlpha, alpha);
+  gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+const opCache = {};
+function setOpacity(id, v) { v = Math.round(v * 100) / 100; if (opCache[id] !== v) { opCache[id] = v; document.getElementById(id).style.opacity = v; } }
+
+// ============================================================
+// Playback loop
+// ============================================================
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(innerWidth * dpr); canvas.height = Math.floor(innerHeight * dpr);
+}
+addEventListener("resize", resize); resize();
+
+const params = new URLSearchParams(location.search);
+let story = parseFloat(params.get("t") || "0"), paused = params.has("pause"), last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (!paused) { story += dt * rate(story); if (story >= END) story = 0; }
+  render(story);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+addEventListener("keydown", e => {
+  if (e.code === "Space") paused = !paused;
+  if (e.key === "r" || e.key === "R") story = 0;
+});
+canvas.addEventListener("click", () => paused = !paused);
+window.seek = t => { story = t; render(t); };  // handy for checking single frames
+</script>
+</body>
+</html>
