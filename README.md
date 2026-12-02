@@ -1,5 +1,19 @@
 # animation
 
+## THE MONOLITH (`monolith/`)
+A ~10-second single continuous shot: a hooded wanderer with a lantern walks a misty stone path at night,
+the camera swings behind them and tilts up as runes ignite in a wave and a colossal monolith fires a beam into the sky.
+
+Rendering is a hand-written WebGL2 HDR pipeline: 4× MSAA, real-time shadow map, voxel ambient occlusion, height fog with
+light scattering, bloom, god rays, depth of field, ACES tone mapping, colour grading, film grain. The wanderer walks with
+planted feet (2-bone leg IK), bending knees and elbows, a swinging lantern that lights the scene, and a cape.
+Sound (wind, footsteps, drone, rune chimes, boom, choir chord) is synthesised live with WebAudio.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/monolith/` (press ▶ — sound on). `?t=8` jumps to second 8.
+
+---
+
+
 **BLOCK CLASH** — a ~40-second blocky action short in the style of fan-made block-game animations
 (smooth fights, sky islands, slow-mo, camera shake). Original characters: **Bolt** (blue, cyan visor) vs **Grim** (black armour, red eyes).
 
