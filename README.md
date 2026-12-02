@@ -22,6 +22,12 @@ counter-slash and clang, a sweep the wanderer ducks under, a rising strike into 
 the guard's pauldron, a backhand that sends the wanderer sliding, and the guard's greatsword igniting. Procedural foot planting,
 blade-trail ribbons, slow motion with matching sound, synthesized drums. Watch: `https://zrbalex-lgtm.github.io/animation/monolith3/`
 
+## THE DUEL — fight part 2 of 3 (`monolith4/`)
+~10 s: the guard's blazing downswing sends a wave of fire along the ground; the wanderer front-flips over it and strikes from
+the air onto the guard's block, drives him back with a four-hit flurry, takes a kick and tumbles away, rolls out from under the
+guard's leaping slam (the ground erupts in fire), slashes his back, then both charge into a colossal clash that throws them apart.
+Both blades power up as the monolith's runes flare. Watch: `https://zrbalex-lgtm.github.io/animation/monolith4/`
+
 ---
 
 
