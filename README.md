@@ -28,6 +28,13 @@ the air onto the guard's block, drives him back with a four-hit flurry, takes a 
 guard's leaping slam (the ground erupts in fire), slashes his back, then both charge into a colossal clash that throws them apart.
 Both blades power up as the monolith's runes flare. Watch: `https://zrbalex-lgtm.github.io/animation/monolith4/`
 
+## THE DUEL — fight part 3 of 3, the finale (`monolith5/`)
+~13 s: a final charge; the wanderer knee-slides under the guard's smash and cuts him as they pass. The guard rises in fury and
+spins into a tornado of fire, beating the wanderer down to one knee. As the execution blow falls, the monolith sends a beam of
+light into the wanderer's blade — the greatsword shatters, a rising strike splits the guard with light and he dissolves into
+blocks and motes that drift up to the monolith. The doorway opens; the wanderer walks into the light. THE END.
+Watch: `https://zrbalex-lgtm.github.io/animation/monolith5/`
+
 ---
 
 
