@@ -61,6 +61,15 @@ nose-aligned shot would clip the other ship, the trigger moment shifts by a few 
 off the hulls, `checkLasers()`). The big asteroid sits where the Lancer's guns really point, with a chase shot to show it.
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar2/`
 
+## SPACEWAR III — the hangar run (`spacewar3/`)
+~14 s: the camera rides with one Lancer through a fleet battle (42 Lancers and Marauders, nose-aligned gunfire; any bolt that
+reaches a ship stops in sparks, none touch the hero, five ships are destroyed in view). A Marauder cuts in front, jinks (every
+early bolt misses cleanly), then straightens out — the Lancer's bolts blow its engine and it tumbles away trailing smoke. The
+Lancer climbs away toward a huge Marauder command ship whose hangar door is closing; a cockpit readout shows the door's seal
+time against his ETA. The numbers are solved together: at his speed he reaches the door at ~18.5 s with a 2.6 m gap
+(the Lancer is 1.7 m tall), 1.2 s before it seals — the sequel. `doorInfo()` prints the figures.
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar3/`
+
 ---
 
 
