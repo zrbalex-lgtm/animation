@@ -47,6 +47,13 @@ then a slow-motion stand-off: the trooper shoots the pistol out of the gunslinge
 No bolt passes through a body: every miss hits scenery with a clearance of at least 0.6 m (checked in code, `checkBolts()`),
 and only the two winning shots connect, each with a visible effect. Watch: `https://zrbalex-lgtm.github.io/animation/firepower1/`
 
+## SPACEWAR (`spacewar1/`)
+~17 s dogfight in an asteroid field above a blue planet: the white-and-blue Lancer chases the twin-hulled Marauder, lasers
+streak past (every miss clears both ships, checked in code, `checkLasers()`), a big asteroid shatters, the Lancer locks on
+and fires a homing rocket. The rocket is simulated (pure pursuit with a turn limit, then lead pursuit): the Marauder's hard
+break makes it overshoot by a hair, it swings back around and hits — the Marauder explodes into its own blocks.
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar1/`
+
 ---
 
 
