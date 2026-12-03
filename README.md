@@ -40,6 +40,13 @@ All three duel parts (`monolith3`, `monolith4`, `monolith5`) as one continuous ~
 next at its cut, with one title at the start and THE END at the finish. Shares one renderer and one set of render buffers.
 Watch: `https://zrbalex-lgtm.github.io/animation/monolithduel/` (`?scene=2&t=3` jumps into part 2 at second 3)
 
+## FIREPOWER (`firepower1/`)
+~15 s blaster duel in a desert outpost at dusk, starting mid-fight: an armoured trooper (navy armour, orange visor) against a
+gunslinger in a dust coat. Cover fire on crates, an exploding barrel, a dive over a wall, a roll out of cover, suppressive fire,
+then a slow-motion stand-off: the trooper shoots the pistol out of the gunslinger's hand and drops him with a stun bolt.
+No bolt passes through a body: every miss hits scenery with a clearance of at least 0.6 m (checked in code, `checkBolts()`),
+and only the two winning shots connect, each with a visible effect. Watch: `https://zrbalex-lgtm.github.io/animation/firepower1/`
+
 ---
 
 
