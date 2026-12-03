@@ -35,6 +35,11 @@ light into the wanderer's blade — the greatsword shatters, a rising strike spl
 blocks and motes that drift up to the monolith. The doorway opens; the wanderer walks into the light. THE END.
 Watch: `https://zrbalex-lgtm.github.io/animation/monolith5/`
 
+## THE DUEL — complete (`monolithduel/`)
+All three duel parts (`monolith3`, `monolith4`, `monolith5`) as one continuous ~35 s film: each part hands straight over to the
+next at its cut, with one title at the start and THE END at the finish. Shares one renderer and one set of render buffers.
+Watch: `https://zrbalex-lgtm.github.io/animation/monolithduel/` (`?scene=2&t=3` jumps into part 2 at second 3)
+
 ---
 
 

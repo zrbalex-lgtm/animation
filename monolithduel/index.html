@@ -1,0 +1,2782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>THE MONOLITH — THE DUEL</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #0d1a24 0%, #000 75%); z-index: 10; cursor: pointer;
+    font-family: system-ui, sans-serif; color: #bff9ff; user-select: none; }
+  #start .btn { width: 84px; height: 84px; border-radius: 50%; border: 2px solid rgba(127,246,255,.7);
+    display: flex; align-items: center; justify-content: center; font-size: 34px; padding-left: 6px; box-sizing: border-box;
+    box-shadow: 0 0 30px rgba(127,246,255,.35), inset 0 0 20px rgba(127,246,255,.15); }
+  #start p { margin-top: 18px; letter-spacing: .3em; font-size: 12px; opacity: .75; }
+  #hint { position: fixed; right: 12px; bottom: 10px; z-index: 9; font: 12px system-ui, sans-serif;
+    color: rgba(255,255,255,.4); pointer-events: none; }
+  .ov { position: fixed; left: 0; right: 0; text-align: center; z-index: 8; pointer-events: none; opacity: 0;
+    font-family: Georgia, "Times New Roman", serif; color: #dffcff; text-shadow: 0 0 18px rgba(127,246,255,.55), 0 2px 8px #000; }
+  #title { bottom: 18%; } #title h1 { margin: 0; font-weight: 400; letter-spacing: .5em; font-size: min(5vw, 34px); }
+  #title p { margin: .5em 0 0; letter-spacing: .8em; font-size: min(2.6vw, 14px); color: #9fe9f2; }
+  #tbc { top: 46%; letter-spacing: .6em; font-size: min(3.4vw, 20px); color: #cfd8dc; text-shadow: none; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff;
+    font: 16px system-ui, sans-serif; z-index: 20; text-align: center; padding: 20px; background: #000; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start"><div class="btn">&#9654;</div><p>SOUND ON</p></div>
+<div id="title" class="ov"><h1>THE DUEL</h1></div>
+<div id="tbc" class="ov" style="letter-spacing:.9em;font-size:min(5vw,30px);color:#e8fdff;text-shadow:0 0 18px rgba(127,246,255,.6)">THE END</div>
+<div id="hint">tap / space: pause &nbsp;·&nbsp; R: replay</div>
+<div id="err"></div>
+<script>
+"use strict";
+// =====================================================================
+// THE MONOLITH — one continuous shot, ~10 seconds.
+// Everything is generated in code: geometry, animation, light and sound.
+// =====================================================================
+
+// ---------------------------------------------------------------- math
+const D = Math.PI / 180;
+function ident() { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+function mul(a, b) {
+  const o = new Float32Array(16);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    o[i + j * 4] = a[i] * b[j * 4] + a[i + 4] * b[j * 4 + 1] + a[i + 8] * b[j * 4 + 2] + a[i + 12] * b[j * 4 + 3];
+  }
+  return o;
+}
+function M(...ms) { let r = ms[0]; for (let i = 1; i < ms.length; i++) r = mul(r, ms[i]); return r; }
+function T(x, y, z) { const m = ident(); m[12] = x; m[13] = y; m[14] = z; return m; }
+function S(x, y, z) { const m = ident(); m[0] = x; m[5] = y; m[10] = z; return m; }
+function RX(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+function RY(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+function RZ(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+function perspective(fovy, aspect, n, f) {
+  const t = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+  m[0] = t / aspect; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f); return m;
+}
+function ortho(l, r, b, t, n, f) {
+  const m = ident(); m[0] = 2 / (r - l); m[5] = 2 / (t - b); m[10] = -2 / (f - n);
+  m[12] = -(r + l) / (r - l); m[13] = -(t + b) / (t - b); m[14] = -(f + n) / (f - n); return m;
+}
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const lerp = (a, b, p) => a + (b - a) * p;
+const lerp3 = (a, b, p) => [lerp(a[0], b[0], p), lerp(a[1], b[1], p), lerp(a[2], b[2], p)];
+function lookAt(e, t, up) {
+  const z = norm(sub(e, t)), x = norm(cross(up, z)), y = cross(z, x), m = new Float32Array(16);
+  m[0] = x[0]; m[4] = x[1]; m[8] = x[2]; m[1] = y[0]; m[5] = y[1]; m[9] = y[2]; m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+  m[12] = -dot(x, e); m[13] = -dot(y, e); m[14] = -dot(z, e); m[15] = 1; return m;
+}
+function invert(a) {
+  const o = new Float32Array(16);
+  const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = a;
+  const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11;
+  const b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12, b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30;
+  const b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+  const det = 1 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+  o[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det; o[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+  o[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det; o[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+  o[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det; o[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+  o[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det; o[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+  o[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det; o[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+  o[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det; o[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+  o[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det; o[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+  o[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det; o[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+  return o;
+}
+function xform(m, p) { return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]; }
+// sRGB hex -> linear colour (the renderer works in linear HDR)
+function hexL(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => Math.pow(c / 255, 2.2)); }
+function rnd(seed) { const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function noise2(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi;
+  const h = (a, b) => rnd(a * 57.3 + b * 131.9);
+  const sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+  return lerp(lerp(h(xi, zi), h(xi + 1, zi), sx), lerp(h(xi, zi + 1), h(xi + 1, zi + 1), sx), sz);
+}
+
+// ---------------------------------------------------------------- timeline helpers
+function ease(p, e) { return e === "l" ? p : e === "o" ? 1 - (1 - p) * (1 - p) : e === "i" ? p * p : e === "i3" ? p * p * p : p * p * (3 - 2 * p); }
+function K(keys, t) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (t < b[0]) return a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0]), b[2]);
+  }
+  return keys[keys.length - 1][1];
+}
+const seg = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+const frac = x => x - Math.floor(x);
+
+// ---------------------------------------------------------------- GL setup
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: true });
+function fail(msg) { const e = document.getElementById("err"); e.textContent = msg; e.style.display = "flex"; throw new Error(msg); }
+if (!gl) fail("This animation needs WebGL2. Try a newer browser.");
+const HDR = !!gl.getExtension("EXT_color_buffer_float");
+gl.getExtension("OES_texture_float_linear");
+
+function compile(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail("Shader error: " + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail("Link error: " + gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name.replace("[0]", ""); u[name] = gl.getUniformLocation(p, name); }
+  return { p, u };
+}
+
+// Shared fog / atmosphere code (used by scene and sky so they always match)
+const ATMOS = `
+uniform vec3 uCam, uLightDir, uLightCol, uFogCol, uCorePos;
+uniform float uFogDens, uFogFall, uCoreGlow;
+vec3 scatterCol(vec3 v) {
+  float m = max(dot(v, uLightDir), 0.0);
+  vec3 c = uFogCol + uLightCol * (pow(m, 6.0) * 0.22 + pow(m, 40.0) * 0.35);
+  float k = max(dot(v, normalize(uCorePos - uCam)), 0.0);
+  c += vec3(0.25, 0.9, 1.0) * uCoreGlow * (pow(k, 24.0) * 0.6 + pow(k, 5.0) * 0.045);
+  return c;
+}
+float fogAmt(vec3 w) {
+  float d = length(w - uCam);
+  float h = max(0.5 * (w.y + uCam.y), 0.0);
+  return 1.0 - exp(-d * uFogDens * exp(-h * uFogFall));
+}`;
+
+// Main scene shader: shadows, hemisphere + moon light, rim light, lantern point light, runes, fog
+const sceneP = program(`#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm;
+layout(location=2) in vec3 aCol; layout(location=3) in vec3 aMisc;
+uniform mat4 uM, uVP, uLightVP; uniform float uTime;
+out vec3 vW, vN, vC, vMisc; out vec4 vSh;
+void main() {
+  vec4 w = uM * vec4(aPos, 1.0);
+  if (aMisc.z > 0.0) { // grass sway
+    w.x += sin(uTime * 1.7 + w.x * 0.35 + w.z * 0.25) * 0.08 * aMisc.z;
+    w.z += cos(uTime * 1.3 + w.x * 0.21) * 0.05 * aMisc.z;
+  }
+  vW = w.xyz; vN = mat3(uM) * aNrm; vC = aCol; vMisc = aMisc;
+  vSh = uLightVP * w;
+  gl_Position = uVP * w;
+}`, `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 vW, vN, vC, vMisc; in vec4 vSh;
+${ATMOS}
+uniform vec3 uTint, uAmbTop, uAmbBot, uPointPos, uPointCol, uPoint2Pos, uPoint2Col, uPoint3Pos, uPoint3Col, uPoint4Pos, uPoint4Col;
+uniform float uEm, uAlpha, uRune, uFogMul, uShadowOn, uRuneMul;
+uniform sampler2DShadow uShadow;
+out vec4 o;
+float shadow() {
+  vec3 p = vSh.xyz / vSh.w * 0.5 + 0.5;
+  if (uShadowOn < 0.5 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
+  float s = 0.0, px = 1.0 / 2048.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
+    s += texture(uShadow, vec3(p.xy + vec2(x, y) * px * 1.5, p.z - 0.0015));
+  return s / 9.0;
+}
+void main() {
+  vec3 n = normalize(vN), v = normalize(uCam - vW);
+  vec3 base = vC * uTint;
+  float ao = vMisc.x, sh = shadow();
+  float ndl = max(dot(n, uLightDir), 0.0);
+  vec3 amb = mix(uAmbBot, uAmbTop, n.y * 0.5 + 0.5) * ao;
+  vec3 col = base * (amb + uLightCol * ndl * sh * mix(1.0, ao, 0.5));
+  // rim light from the moon behind things
+  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * smoothstep(-0.1, 0.7, dot(-v, uLightDir));
+  col += base * uLightCol * rim * 0.9 + uLightCol * rim * 0.04;
+  // lantern
+  vec3 lp = uPointPos - vW; float ld = length(lp);
+  col += base * uPointCol * (max(dot(n, lp / ld), 0.0) * 0.85 + 0.15) / (1.0 + ld * ld * 0.9) * ao;
+  // cold light from the doorway and from the drawn blade
+  vec3 lp2 = uPoint2Pos - vW; float ld2 = length(lp2);
+  col += base * uPoint2Col * (max(dot(n, lp2 / ld2), 0.0) * 0.9 + 0.1) / (1.0 + ld2 * ld2 * 0.035) * ao;
+  vec3 lp3 = uPoint3Pos - vW; float ld3 = length(lp3);
+  col += base * uPoint3Col * (max(dot(n, lp3 / ld3), 0.0) * 0.85 + 0.15) / (1.0 + ld3 * ld3 * 1.2) * ao;
+  vec3 lp4 = uPoint4Pos - vW; float ld4 = length(lp4);
+  col += base * uPoint4Col * (max(dot(n, lp4 / ld4), 0.0) * 0.85 + 0.15) / (1.0 + ld4 * ld4 * 1.0) * ao;
+  // emissive: object glow + runes that ignite in a wave
+  col += base * uEm;
+  if (vMisc.y > 0.0) {
+    float key = vW.z * 0.45 + vW.y;
+    float lit = clamp((uRune - key) / 6.0, 0.0, 1.0);
+    float edge = exp(-abs(uRune - key) * 0.35) * step(key, uRune + 2.0);
+    col += vC * vMisc.y * (0.08 + 9.0 * lit + 14.0 * edge) * uRuneMul;
+  }
+  float f = fogAmt(vW) * uFogMul;
+  col = mix(col, scatterCol(normalize(vW - uCam)), f);
+  o = vec4(col, uAlpha);
+}`);
+
+const depthP = program(`#version 300 es
+layout(location=0) in vec3 aPos; uniform mat4 uM, uLightVP;
+void main() { gl_Position = uLightVP * uM * vec4(aPos, 1.0); }`,
+`#version 300 es
+precision mediump float; out vec4 o; void main() { o = vec4(1.0); }`);
+
+const skyP = program(`#version 300 es
+out vec2 vNdc;
+void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0; vNdc = p; gl_Position = vec4(p, 0.9999, 1.0); }`,
+`#version 300 es
+precision highp float;
+in vec2 vNdc; ${ATMOS}
+uniform mat4 uInvVP; uniform float uTime;
+out vec4 o;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+void main() {
+  vec4 p = uInvVP * vec4(vNdc, 1.0, 1.0);
+  vec3 d = normalize(p.xyz / p.w - uCam);
+  vec3 hor = scatterCol(d);
+  vec3 zen = vec3(0.004, 0.008, 0.024);
+  vec3 c = mix(hor, zen, smoothstep(0.0, 0.6, d.y));
+  if (d.y < 0.0) c = hor * 0.9;
+  // stars
+  vec3 q = floor(d * 260.0); float st = hash(q);
+  if (st > 0.9975 && d.y > 0.08) c += vec3(0.8, 0.9, 1.0) * (st - 0.9975) * 600.0 * (0.6 + 0.4 * sin(uTime * 3.0 + st * 90.0)) * smoothstep(0.08, 0.4, d.y);
+  // moon
+  float m = dot(d, uLightDir);
+  c += vec3(2.6, 2.8, 3.2) * smoothstep(0.99955, 0.9997, m);
+  c += uLightCol * pow(max(m, 0.0), 300.0) * 0.6;
+  o = vec4(c, 1.0);
+}`);
+
+// Instanced glowing motes (fireflies near the path, rising sparks around the monolith)
+const moteP = program(`#version 300 es
+layout(location=0) in vec3 aPos; layout(location=4) in vec4 aInst;
+uniform mat4 uVP; uniform float uTime, uIgn; uniform vec3 uCam; uniform float uFogDens;
+out vec3 vCol;
+void main() {
+  float s = fract(aInst.w); bool far = aInst.w >= 10.0;
+  vec3 p = aInst.xyz + vec3(sin(uTime * 0.4 + s * 40.0) * 0.8, sin(uTime * 0.6 + s * 17.0) * 0.4, cos(uTime * 0.35 + s * 23.0) * 0.8);
+  float size = 0.03 + 0.03 * s;
+  float b = pow(0.5 + 0.5 * sin(uTime * 2.0 + s * 50.0), 3.0) * 6.0;
+  vec3 col = mix(vec3(1.0, 0.65, 0.25), vec3(0.4, 1.0, 0.9), step(0.65, s));
+  if (far) { p.y = aInst.y + mod(uTime * 6.0 * (0.4 + s) + s * 300.0, 150.0); p.xz += sin(uTime + s * 9.0) * 3.0; size = 0.45; b = uIgn * 7.0; col = vec3(0.35, 1.0, 1.0); }
+  float d = length(p - uCam);
+  vCol = col * b * exp(-d * uFogDens * (far ? 0.25 : 0.6));
+  gl_Position = uVP * vec4(p + aPos * size, 1.0);
+}`, `#version 300 es
+precision highp float; in vec3 vCol; out vec4 o; void main() { o = vec4(vCol, 1.0); }`);
+
+// Post-processing shaders
+const FSQ = `#version 300 es
+out vec2 vUv; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const downP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc; uniform vec2 uTexel; uniform float uThr; out vec4 o;
+vec3 bright(vec3 c) { float l = max(c.r, max(c.g, c.b)); return c * max(l - uThr, 0.0) / max(l, 1e-4); }
+void main() {
+  vec3 c = texture(uSrc, vUv).rgb * 4.0;
+  c += texture(uSrc, vUv + uTexel * vec2(-1, -1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, -1)).rgb;
+  c += texture(uSrc, vUv + uTexel * vec2(-1, 1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, 1)).rgb;
+  c /= 8.0;
+  o = vec4(uThr > 0.0 ? bright(c) : c, 1.0);
+}`);
+const upP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc, uAdd; uniform vec2 uTexel; out vec4 o;
+void main() {
+  vec3 c = vec3(0.0);
+  c += texture(uSrc, vUv + uTexel * vec2(-1, -1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, -1)).rgb;
+  c += texture(uSrc, vUv + uTexel * vec2(-1, 1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, 1)).rgb;
+  c += 2.0 * (texture(uSrc, vUv + uTexel * vec2(-1, 0)).rgb + texture(uSrc, vUv + uTexel * vec2(1, 0)).rgb);
+  c += 2.0 * (texture(uSrc, vUv + uTexel * vec2(0, -1)).rgb + texture(uSrc, vUv + uTexel * vec2(0, 1)).rgb);
+  c += 4.0 * texture(uSrc, vUv).rgb;
+  o = vec4(c / 16.0 + texture(uAdd, vUv).rgb, 1.0);
+}`);
+const raysP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc; uniform vec2 uLightUv; out vec4 o;
+void main() {
+  vec2 dlt = (uLightUv - vUv) / 48.0; vec2 uv = vUv; float w = 1.0; vec3 c = vec3(0.0);
+  for (int i = 0; i < 48; i++) { uv += dlt; c += texture(uSrc, uv).rgb * w; w *= 0.965; }
+  o = vec4(c / 24.0, 1.0);
+}`);
+const compP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv;
+uniform sampler2D uScene, uDepth, uBlur, uBloom, uRays;
+uniform float uExposure, uFocus, uDof, uNear, uFar, uTime, uFade, uRaysAmt, uBloomAmt, uBars;
+uniform vec2 uRes; out vec4 o;
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+float lin(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+void main() {
+  vec2 c = vUv - 0.5;
+  vec2 ca = c * 0.004 * dot(c, c) * 4.0;
+  vec3 col = vec3(texture(uScene, vUv + ca).r, texture(uScene, vUv).g, texture(uScene, vUv - ca).b);
+  float z = lin(texture(uDepth, vUv).r);
+  float coc = clamp(abs(z - uFocus) / (uFocus * 1.2), 0.0, 1.0) * uDof;
+  col = mix(col, texture(uBlur, vUv).rgb, smoothstep(0.0, 1.0, coc));
+  col += texture(uBloom, vUv).rgb * uBloomAmt + texture(uRays, vUv).rgb * uRaysAmt;
+  col = aces(col * uExposure);
+  // grade: cool shadows, warm highlights
+  float l = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col * vec3(0.92, 1.0, 1.07), col * vec3(1.05, 1.0, 0.94), smoothstep(0.2, 0.8, l));
+  col = pow(col, vec3(1.0 / 2.2));
+  col *= 1.0 - dot(c, c) * 0.9; // vignette
+  float g = fract(sin(dot(vUv * uRes + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
+  col += (g - 0.5) * 0.035;
+  col *= uFade;
+  if (abs(vUv.y - 0.5) > 0.5 - uBars) col = vec3(0.0);
+  o = vec4(col, 1.0);
+}`);
+
+// ---------------------------------------------------------------- geometry
+// vertex = pos3 nrm3 col3 misc3 (misc: ambient occlusion, rune glow, grass sway)
+const FACES = [
+  [[1, 0, 0], [[.5, -.5, -.5], [.5, .5, -.5], [.5, .5, .5], [.5, -.5, .5]]],
+  [[-1, 0, 0], [[-.5, -.5, .5], [-.5, .5, .5], [-.5, .5, -.5], [-.5, -.5, -.5]]],
+  [[0, 1, 0], [[-.5, .5, -.5], [-.5, .5, .5], [.5, .5, .5], [.5, .5, -.5]]],
+  [[0, -1, 0], [[-.5, -.5, .5], [-.5, -.5, -.5], [.5, -.5, -.5], [.5, -.5, .5]]],
+  [[0, 0, 1], [[.5, -.5, .5], [.5, .5, .5], [-.5, .5, .5], [-.5, -.5, .5]]],
+  [[0, 0, -1], [[-.5, -.5, -.5], [-.5, .5, -.5], [.5, .5, -.5], [.5, -.5, -.5]]],
+];
+class Geo {
+  constructor() { this.a = []; }
+  v(p, n, c, m) { this.a.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], m[0], m[1], m[2]); }
+  // Generic box; opt.rune glow amount, opt.ground darkens bottom edges, opt.sway for grass, opt.skipBottom
+  box(cx, cy, cz, sx, sy, sz, col, opt = {}) {
+    for (let f = 0; f < 6; f++) {
+      const [n, q] = FACES[f];
+      if (opt.skipBottom && f === 3) continue;
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const c = q[i];
+        const ao = opt.ground && c[1] < 0 && f !== 3 ? 0.55 : 1;
+        this.v([cx + c[0] * sx, cy + c[1] * sy, cz + c[2] * sz], n, col, [ao, opt.rune || 0, opt.sway ? (c[1] + .5) : 0]);
+      }
+    }
+  }
+  quad(p4, n, col, ao4, rune = 0) {
+    const order = ao4[0] + ao4[2] > ao4[1] + ao4[3] ? [0, 1, 2, 0, 2, 3] : [1, 2, 3, 1, 3, 0];
+    for (const i of order) this.v(p4[i], n, col, [ao4[i], rune, 0]);
+  }
+}
+function makeMesh(geo) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.a), gl.STATIC_DRAW);
+  for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12); }
+  gl.bindVertexArray(null);
+  return { vao, count: geo.a.length / 12 };
+}
+const cubeGeo = new Geo(); cubeGeo.box(0, 0, 0, 1, 1, 1, [1, 1, 1]);
+const cube = makeMesh(cubeGeo);
+
+// ---------------------------------------------------------------- palette
+const C = {
+  grass: ["#3d6a39", "#38623a", "#43733d", "#355c35"].map(hexL), dirt: ["#5b4130", "#523a2b"].map(hexL),
+  stone: ["#5d6166", "#55595e", "#666a70", "#4e5257"].map(hexL), moss: hexL("#47663c"),
+  obs: ["#22242c", "#1d1f26", "#272a33", "#1a1c22"].map(hexL), ledge: hexL("#2e313b"),
+  rune: hexL("#7ff6ff"), pine: ["#1d3a2b", "#214231", "#1a3326"].map(hexL), bark: hexL("#3b2b20"),
+  mountain: hexL("#2a3442"), plaza: ["#3a3d44", "#34373e", "#40434a"].map(hexL),
+};
+
+// ---------------------------------------------------------------- terrain (voxels with smooth ambient occlusion)
+const TX0 = -46, TX1 = 46, TZ0 = -40, TZ1 = 127;
+const PATH_HALF = 2;
+function H(bx, bz) {
+  if (bx < TX0 || bx >= TX1 || bz < TZ0 || bz >= TZ1) return -99;
+  const ax = Math.abs(bx + .5);
+  if (ax < PATH_HALF) return 0;
+  const n = noise2(bx * .12, bz * .12) * 4 + noise2(bx * .35 + 9, bz * .35) * 1.3;
+  let h = ax < 5 ? Math.floor(n * .22) : Math.floor((ax - 5) * .55 + n);
+  if (bz > 112) h = Math.min(h, Math.max(0, Math.floor((ax - 14) * .55 + n)));
+  return Math.max(0, Math.min(h, 26));
+}
+const HC = new Map();
+function Hc(bx, bz) { const k = bx * 100000 + bz; let v = HC.get(k); if (v === undefined) { v = H(bx, bz); HC.set(k, v); } return v; }
+const solid = (x, y, z) => y < Hc(x, z);
+
+const terrain = new Geo();
+const AOF = [0.35, 0.58, 0.8, 1];
+function voxelFace(bx, by, bz, f, col, rune = 0) {
+  const [n, q] = FACES[f];
+  const axis = n[0] ? 0 : n[1] ? 1 : 2;
+  const pts = [], aos = [];
+  for (const c of q) {
+    const off = [0, 0, 0], e1 = [0, 0, 0], e2 = [0, 0, 0];
+    const tang = [0, 1, 2].filter(a => a !== axis);
+    e1[tang[0]] = Math.sign(c[tang[0]]); e2[tang[1]] = Math.sign(c[tang[1]]);
+    const b = [bx + n[0], by + n[1], bz + n[2]];
+    const s1 = solid(b[0] + e1[0], b[1] + e1[1], b[2] + e1[2]) ? 1 : 0;
+    const s2 = solid(b[0] + e2[0], b[1] + e2[1], b[2] + e2[2]) ? 1 : 0;
+    const cr = solid(b[0] + e1[0] + e2[0], b[1] + e1[1] + e2[1], b[2] + e1[2] + e2[2]) ? 1 : 0;
+    aos.push(AOF[s1 && s2 ? 0 : 3 - s1 - s2 - cr]);
+    pts.push([bx + .5 + c[0], by + .5 + c[1], bz + .5 + c[2]]);
+  }
+  terrain.quad(pts, n, col, aos, rune);
+}
+function pathCol(bx, bz) {
+  const r = rnd(bx * 31.7 + bz * 17.3);
+  if (r < 0.07) return C.grass[1];
+  if (r < 0.16) return C.moss;
+  return C.stone[Math.floor(rnd(bx * 3.1 + bz * 7.9) * 4)];
+}
+for (let bx = TX0; bx < TX1; bx++) for (let bz = TZ0; bz < TZ1; bz++) {
+  const h = Hc(bx, bz), isPath = Math.abs(bx + .5) < PATH_HALF;
+  const top = isPath ? pathCol(bx, bz) : C.grass[Math.floor(rnd(bx * 7.7 + bz * 3.3) * 4)];
+  voxelFace(bx, h - 1, bz, 2, top);
+  for (const [dx, dz, f] of [[1, 0, 0], [-1, 0, 1], [0, 1, 4], [0, -1, 5]]) {
+    let nh = Hc(bx + dx, bz + dz); if (nh === -99) nh = h - 3;
+    for (let y = Math.max(nh, h - 6); y < h; y++) {
+      const col = isPath ? C.stone[1] : y === h - 1 ? C.grass[3] : y > h - 4 ? C.dirt[(y + bx) & 1] : C.stone[3];
+      voxelFace(bx, y, bz, f, col);
+    }
+  }
+}
+// Ruined rune pillars along the path
+const deco = new Geo();
+for (let i = 0; i < 9; i++) {
+  const z = 7 + i * 12 + rnd(i) * 3, side = i % 2 ? 1 : -1, x = side * (3.5 + rnd(i * 2) * 1.5), h = 2 + Math.floor(rnd(i * 5) * 4);
+  for (let y = 0; y < h; y++) deco.box(x, y + .5, z, 1, 1, 1, C.stone[(y + i) % 4], { ground: y === 0 });
+  deco.box(x, h + .1, z, 1.02, .2, 1.02, C.moss);
+  deco.box(x - side * .52, h * .5, z, .06, h * .6, .16, C.rune, { rune: 1 });
+  if (rnd(i * 9) > .4) deco.box(x + side * .8, .3, z + .6, .7, .6, .7, C.stone[2], { ground: 1 }); // fallen chunk
+}
+// The gate at the end of the path
+for (const s of [-1, 1]) {
+  deco.box(s * 7.5, 11, 121, 3, 22, 3, C.obs[0], { ground: 1 });
+  deco.box(s * 7.5, 22.5, 121, 3.6, 1, 3.6, C.ledge);
+  deco.box(s * 5.94, 10, 121, .12, 16, .5, C.rune, { rune: 1 });
+}
+deco.box(0, 24.5, 121, 19, 3, 3.4, C.obs[2]);
+deco.box(0, 24.5, 119.25, 8, .5, .12, C.rune, { rune: 1 });
+// Pines on the valley slopes
+let treeCount = 0;
+for (let i = 0; i < 2600 && treeCount < 70; i++) {
+  const bx = Math.floor(TX0 + rnd(i * 1.3) * (TX1 - TX0)), bz = Math.floor(TZ0 + rnd(i * 2.7) * (TZ1 - TZ0 - 10));
+  if (Math.abs(bx + .5) < 13) continue;
+  const h = Hc(bx, bz), x = bx + .5, z = bz + .5, th = 3 + Math.floor(rnd(i * 4.4) * 3);
+  treeCount++;
+  for (let y = 0; y < th; y++) deco.box(x, h + y + .5, z, 1, 1, 1, C.bark, { ground: y === 0 });
+  const pc = C.pine[i % 3];
+  for (const [w, dy] of [[3, 0], [3, 1], [1, 2], [3, 2.6], [1, 3.6], [1, 4.6]]) deco.box(x, h + th + dy - .5, z, w, w === 3 && dy > 2 ? .6 : 1, w, pc, { ground: 1 });
+}
+// Glowing flowers that ignite with the runes, and boulders
+for (let i = 0; i < 160; i++) {
+  const bx = Math.floor(-12 + rnd(i * 3.3) * 24), bz = Math.floor(-12 + rnd(i * 5.1) * 130);
+  if (Math.abs(bx + .5) < PATH_HALF + .5) continue;
+  const h = Hc(bx, bz), x = bx + .2 + rnd(i) * .6, z = bz + .2 + rnd(i * 2) * .6;
+  deco.box(x, h + .12, z, .05, .24, .05, C.grass[2]);
+  deco.box(x, h + .27, z, .12, .08, .12, C.rune, { rune: .5 });
+}
+for (let i = 0; i < 30; i++) {
+  const bx = Math.floor(-14 + rnd(i * 7.3) * 28), bz = Math.floor(-20 + rnd(i * 9.1) * 135);
+  if (Math.abs(bx + .5) < 3) continue;
+  const h = Hc(bx, bz), s = .6 + rnd(i * 3) * .9;
+  deco.box(bx + .5, h + s * .4, bz + .5, s * 1.2, s * .8, s, C.stone[i % 4], { ground: 1 });
+}
+const terrainMesh = makeMesh(terrain), decoMesh = makeMesh(deco);
+
+// Grass tufts (sway in the wind in the vertex shader)
+const grass = new Geo();
+for (let bx = -16; bx < 16; bx++) for (let bz = -30; bz < 118; bz++) {
+  if (Math.abs(bx + .5) < PATH_HALF || rnd(bx * 13.7 + bz * 5.3) > .45) continue;
+  const h = Hc(bx, bz);
+  for (let k = 0; k < 4; k++) {
+    const r = rnd(bx * 3.1 + bz * 7.3 + k * 11.1), bh = .2 + r * .35;
+    grass.box(bx + .15 + rnd(k + bx * 9) * .7, h + bh / 2, bz + .15 + rnd(k * 3 + bz * 5) * .7, .06, bh, .06,
+      C.grass[(k + bx) & 3].map(c => c * (1.1 + r * .5)), { sway: 1, skipBottom: 1 });
+  }
+}
+// Path edge grass
+for (let bz = -30; bz < 118; bz++) for (const bx of [-PATH_HALF, PATH_HALF - 1]) {
+  if (rnd(bx * 5 + bz * 17) > .3) continue;
+  grass.box(bx + .5 + (rnd(bz) - .5) * .8, .12, bz + rnd(bz * 3), .05, .24, .05, C.grass[2], { sway: 1, skipBottom: 1 });
+}
+const grassMesh = makeMesh(grass);
+
+// ---------------------------------------------------------------- the monolith
+const CZ = 178;
+const struct = new Geo();
+// plaza of big tiles
+for (let x = -64; x < 64; x += 4) for (let z = 127; z < 240; z += 4)
+  struct.box(x + 2, -.6 - rnd(x * .37 + z * .91) * .15, z + 2, 3.9, 1.2, 3.9, C.plaza[Math.floor(rnd(x * 3.3 + z) * 3)]);
+// stepped tower
+const tiers = [[46, 16], [38, 24], [30, 30], [23, 26], [17, 18]];
+let ty = 0;
+tiers.forEach(([w, h], ti) => {
+  struct.box(0, ty + h / 2, CZ, w, h, w, C.obs[ti % 4], { ground: 1 });
+  struct.box(0, ty + h - .6, CZ, w + 2.4, 1.2, w + 2.4, C.ledge);
+  // corner buttresses
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    struct.box(sx * (w / 2 + .6), ty + h / 2 - .6, CZ + sz * (w / 2 + .6), 3.2, h - 1.2, 3.2, C.obs[(ti + 1) % 4], { ground: 1 });
+  // greebles and rune strips on all four faces
+  for (let f = 0; f < 4; f++) {
+    const ax = f < 2 ? 1 : 0, sg = f % 2 ? -1 : 1;
+    const place = (u, y, du, dy, dd, col, opt) => {
+      const px = ax ? sg * (w / 2 + dd / 2) : u, pz = ax ? u : sg * (w / 2 + dd / 2);
+      struct.box(px, y, CZ + pz, ax ? dd : du, dy, ax ? du : dd, col, opt);
+    };
+    for (let k = 0; k < 26; k++) {
+      const r = rnd(ti * 100 + f * 30 + k), s = 1 + Math.floor(r * 3);
+      place((rnd(r * 7) - .5) * (w - 6), ty + 1 + rnd(r * 9) * (h - 3), s, s * (.5 + rnd(r * 3)), .4 + rnd(r * 5) * .8, C.obs[k % 4]);
+    }
+    const strips = ti < 2 ? 5 : 3;
+    for (let k = 0; k < strips; k++) {
+      const u = (k - (strips - 1) / 2) * (w / (strips + 1));
+      place(u, ty + h * .45, .7, h * .62, .25, C.rune, { rune: 1 });
+      place(u, ty + h * .82, 2.2, .5, .25, C.rune, { rune: 1 });
+      place(u, ty + h * .12, 1.6, .5, .25, C.rune, { rune: 1 });
+    }
+    place(0, ty + h - 2, w - 4, .35, .2, C.rune, { rune: 1 });
+  }
+  ty += h;
+});
+const TOWER_TOP = ty; // 114
+// grand stairs on the path side
+// the entrance: low steps, a dark doorway framed by runes, two brazier pedestals
+for (let i = 0; i < 4; i++) struct.box(0, (i + 1) * .25, 148.45 + i * 1.9, 16 - i * 1.2, (i + 1) * .5, 1.9, C.obs[i % 4], { ground: 1 });
+struct.box(0, 9, 154.85, 9, 14, .5, hexL("#040506"));
+struct.box(0, 2.3, 154.6, 8.4, .2, .3, C.rune, { rune: .6 });
+for (const sx of [-1, 1]) {
+  struct.box(sx * 5.9, 9.5, 154.4, 1.6, 15, 1.6, C.obs[1], { ground: 1 });
+  struct.box(sx * 4.95, 9, 154.45, .3, 13.4, .3, C.rune, { rune: 1 });
+  for (let k = 0; k < 5; k++) struct.box(sx * 5.9, 4 + k * 2.4, 153.55, .5, .9, .12, C.rune, { rune: .8 });
+  struct.box(sx * 5.5, 1.0, 146.5, 1.5, 2, 1.5, C.obs[2], { ground: 1 });
+  struct.box(sx * 5.5, 2.1, 146.5, 1.8, .3, 1.8, C.ledge);
+  struct.box(sx * 5.5, 1.2, 145.73, .9, .2, .06, C.rune, { rune: 1 });
+}
+struct.box(0, 16.6, 154.3, 13.4, 1.4, 2, C.obs[2]);
+struct.box(0, 16.0, 153.25, 10, .3, .1, C.rune, { rune: 1 });
+for (let k = 0; k < 7; k++) struct.box(-3.6 + k * 1.2, 17.1, 153.25, .6, .5, .1, C.rune, { rune: 1 });
+// floating rock chunks
+for (let i = 0; i < 34; i++) {
+  const a = rnd(i * 3.1) * Math.PI * 2, r = 36 + rnd(i * 5.3) * 40, y = 18 + rnd(i * 7.7) * 110;
+  const x = Math.cos(a) * r, z = CZ + Math.sin(a) * r, s = 2 + rnd(i) * 5;
+  struct.box(x, y, z, s, s * .7, s * .9, C.obs[i % 4]);
+  struct.box(x + s * .3, y - s * .45, z, s * .5, s * .5, s * .5, C.obs[(i + 1) % 4]);
+  if (i % 3 === 0) struct.box(x, y - s * .2, z - s * .46, s * .4, .3, .1, C.rune, { rune: 1 });
+}
+// distant mountain walls
+for (let i = 0; i < 40; i++) {
+  const side = i % 2 ? 1 : -1, z = -60 + (i / 2) * 18, w = 30 + rnd(i) * 30, h = 22 + rnd(i * 3) * 34;
+  struct.box(side * (110 + rnd(i * 5) * 60), h / 2 - 5, z, w, h, 22, C.mountain);
+  struct.box(side * (105 + rnd(i * 7) * 60), h * .75, z + 8, w * .5, h * .5, 14, C.mountain);
+}
+const structMesh = makeMesh(struct);
+
+// floating inverted pyramid crown
+const crown = new Geo();
+[[6, 3], [9, 3], [12, 3], [15, 3], [18, 3]].forEach(([w, h], i) => {
+  crown.box(0, i * 3 + 1.5, 0, w, h, w, C.obs[i % 4]);
+  crown.box(0, i * 3 + .2, 0, w + .1, .3, w + .1, C.rune, { rune: 1.2 });
+});
+crown.box(0, 15 + 12, 0, 2.5, 24, 2.5, C.obs[0]);
+crown.box(0, 15 + 18, 0, 2.7, .4, 2.7, C.rune, { rune: 1.5 });
+const crownMesh = makeMesh(crown);
+const CROWN_Y = TOWER_TOP + 12;
+const CORE = [0, TOWER_TOP + 6, CZ];
+
+// rotating rings of floating blocks
+const rings = [[34, 44, 1, .12], [29, 70, -1, -.08], [24, 96, 1, .1]].map(([R, y, dir, tilt], ri) => {
+  const g = new Geo(), n = 46;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, s = 1.5 + rnd(ri * 50 + i) * 2.5;
+    g.box(Math.cos(a) * R, (rnd(i * 3 + ri) - .5) * 2, Math.sin(a) * R, s, s, s, C.obs[i % 4]);
+    if (i % 4 === 0) g.box(Math.cos(a) * (R - s / 2 - .1), 0, Math.sin(a) * (R - s / 2 - .1), .3, s * .6, .3, C.rune, { rune: 1 });
+  }
+  return { mesh: makeMesh(g), y, dir, tilt };
+});
+
+// motes
+const MOTES = 700;
+const moteData = [];
+for (let i = 0; i < MOTES; i++) {
+  if (i < 450) moteData.push((rnd(i * 1.7) - .5) * 28, .3 + rnd(i * 2.9) * 5, 116 + rnd(i * 4.1) * 40, rnd(i * 6.3));
+  else moteData.push((rnd(i * 1.7) - .5) * 90, -10, CZ + 8 + rnd(i * 4.1) * 50, 10 + rnd(i * 6.3));
+}
+const moteVao = gl.createVertexArray(); gl.bindVertexArray(moteVao);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cubeGeo.a), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 48, 0);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(moteData), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 16, 0); gl.vertexAttribDivisor(4, 1);
+gl.bindVertexArray(null);
+
+// ---------------------------------------------------------------- shared render targets (one set for all three scenes)
+// ---------------------------------------------------------------- render targets
+let W = 0, Hh = 0, rt = null;
+function tex(w, h, internal, format, type, filter) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function fboFor(colorTex, depthTex) {
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  if (colorTex) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colorTex, 0);
+  if (depthTex) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTex, 0);
+  return f;
+}
+const CFMT = HDR ? [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT] : [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
+function colorTex(w, h) { return tex(w, h, CFMT[0], CFMT[1], CFMT[2], gl.LINEAR); }
+const SHADOW = 2048;
+const shadowTex = tex(SHADOW, SHADOW, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+const shadowFbo = fboFor(null, shadowTex);
+gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+function setupTargets() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const w = Math.max(2, Math.floor(innerWidth * dpr)), h = Math.max(2, Math.floor(innerHeight * dpr));
+  if (w === W && h === Hh) return;
+  W = w; Hh = h; canvas.width = w; canvas.height = h;
+  const r = { levels: [] };
+  const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+  r.msFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, r.msFbo);
+  const cRB = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, cRB);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, CFMT[0], w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, cRB);
+  const dRB = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, dRB);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, dRB);
+  r.ms = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  r.sceneTex = colorTex(w, h);
+  r.depthTex = tex(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST);
+  r.sceneFbo = fboFor(r.sceneTex, r.depthTex);
+  let lw = w, lh = h;
+  for (let i = 1; i <= 6; i++) {
+    lw = Math.max(1, lw >> 1); lh = Math.max(1, lh >> 1);
+    const plain = colorTex(lw, lh), bloom = colorTex(lw, lh), up = colorTex(lw, lh);
+    r.levels[i] = { w: lw, h: lh, plain, plainF: fboFor(plain), bloom, bloomF: fboFor(bloom), up, upF: fboFor(up) };
+  }
+  r.rays = colorTex(r.levels[2].w, r.levels[2].h); r.raysF = fboFor(r.rays);
+  rt = r;
+}
+
+
+// ================================================================= SCENE 1 of 3
+const SCENE1 = (() => {
+// ================================================================= FIGHT, PART 1
+// Choreography is written as keyframe tracks per fighter. Feet are not keyframed:
+// a small simulation plants and lifts them so they follow the body naturally.
+
+const CH = {
+  skin: hexL("#d9a77e"), cloak: hexL("#3a4a42"), cloakIn: hexL("#262d2a"), pants: hexL("#2e2b35"), boot: hexL("#1e1712"),
+  scarf: hexL("#a33d2b"), pack: hexL("#5a4330"), roll: hexL("#8a6a45"), belt: hexL("#3a2a1e"), metal: hexL("#2a2a2e"),
+  glass: hexL("#ffb760"), eye: hexL("#14110f"), steel: hexL("#9aa4ae"), leather: hexL("#4a3324"), gold: hexL("#b08a4a"),
+  glow: hexL("#7ff6ff"),
+};
+const ZC = {
+  skin: hexL("#6d8a58"), skinDark: hexL("#4f6640"), tunic: hexL("#3a2d3d"), rag: hexL("#2a2130"), pants: hexL("#2d3944"),
+  boot: hexL("#1c1917"), rust: hexL("#6e5a47"), rustDark: hexL("#4a3c30"), eye: hexL("#ff5a24"), mouth: hexL("#120c0c"),
+  blade: hexL("#56524d"), bladeEdge: hexL("#7a756e"), ember: hexL("#ff4a1a"),
+};
+const L1 = .36, L2 = .34, ANKLE = .09;
+function legIK(dy, dz) {
+  const d = Math.min(Math.hypot(dz, dy), L1 + L2 - 1e-3);
+  const a = Math.atan2(dz, -dy);
+  const alpha = Math.acos(Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2))));
+  return [a + alpha, knee];
+}
+
+// ---------------------------------------------------------------- choreography
+const END = 11.8, CUT = 10.45;
+const WT = { // wanderer
+  x: [[0, 0], [2.2, 0], [2.42, 1.3, "o"], [2.7, 1.3], [2.95, .8], [4.7, .5], [6.4, .5], [6.7, .35], [7.15, .3], [8.15, .3], [8.85, .5, "o"], [12, .5]],
+  z: [[0, 136.1], [2.2, 136.1], [2.42, 135.6, "o"], [2.7, 135.6], [3.0, 136.5], [4.2, 136.5], [4.55, 137.3], [4.75, 137.6], [6.4, 137.6],
+      [6.7, 138.6], [7.15, 140.0, "o"], [8.15, 140.0], [8.85, 137.4, "o"], [12, 137.4]],
+  yaw: [[0, 0], [2.2, 0], [2.42, -15], [2.9, 0], [6.7, 0], [7.15, -360, "o"], [12, -360]],
+  hop: [[0, 0], [6.7, 0], [6.93, .35, "o"], [7.15, 0, "i"], [12, 0]],
+  drop: [[0, .04], [3.7, .04], [3.85, .36, "o"], [4.15, .36], [4.35, .05], [8.2, .05], [8.5, .2], [8.85, .38, "o"], [9.6, .38], [10.1, .06], [12, .06]],
+  bend: [[0, 8], [2.2, 8], [2.42, -10], [2.7, 4], [3.1, 18], [3.75, 10], [3.85, 35], [4.15, 35], [4.4, 5], [4.75, 15], [6.4, 15],
+         [6.6, 5], [7.15, 12], [8.2, 8], [8.3, -15], [8.85, 30], [9.6, 28], [10.1, 8], [12, 8]],
+  twist: [[0, 14], [2.6, 14], [2.85, 40], [3.1, -35, "l"], [3.4, 10], [4.3, 10], [4.55, -10], [6.7, 0], [7.15, 0], [8.0, 20], [8.15, 25], [9, 14], [12, 14]],
+  headP: [[0, -4], [1.3, -8], [3.85, -15], [4.15, -15], [4.6, -6], [8.85, -10], [9.6, -20], [12, -16]],
+  rS: [[0, 82], [1.6, 82], [2.2, 70], [2.6, 85], [2.85, 160, "o"], [3.1, 25, "l"], [3.4, 70], [3.85, 60], [4.15, 60], [4.3, 20], [4.55, 150, "l"],
+       [4.75, 105], [6.4, 105], [6.6, 95], [6.75, 90], [7.15, 90], [7.4, 70], [8.0, 80], [8.15, 95], [8.3, 60], [8.85, 20], [9.6, 20], [10.1, 82], [12, 82]],
+  rE: [[0, 22], [2.85, 40], [3.1, 10], [3.4, 22], [4.55, 10], [4.75, 15], [6.4, 15], [6.75, 10], [7.4, 22], [8.15, 30], [8.85, 15], [10.1, 22], [12, 22]],
+  rSide: [[0, 4], [2.85, 20], [3.1, -10], [3.4, 4], [6.6, 4], [6.75, 85, "o"], [7.15, 85], [7.4, 10], [8.0, 15], [9, 4], [12, 4]],
+  wrist: [[0, 70], [2.85, 70], [3.1, 105], [3.4, 70], [4.3, 70], [4.55, 95], [4.75, 70], [6.6, 70], [6.75, 95], [7.15, 95], [7.4, 70], [8.15, 40], [8.4, 70],
+          [8.85, 110], [9.6, 110], [10.1, 70], [12, 70]],
+  lS: [[0, -12], [2.2, -12], [2.42, 30], [2.7, -5], [4.7, 40], [6.4, 40], [6.5, 85], [6.7, -10], [8.2, -10], [8.5, 40], [8.85, -30], [9.6, -30], [10.1, -12], [12, -12]],
+  lE: [[0, 25], [4.7, 60], [6.4, 60], [6.5, 10], [6.7, 25], [12, 25]],
+  lSide: [[0, 26], [2.42, 40], [2.7, 26], [4.7, 10], [6.5, 5], [6.75, 60], [7.15, 60], [7.4, 26], [8.85, 45], [12, 26]],
+  bladeEm: [[0, 3.5], [3.05, 3.5], [3.1, 10], [3.5, 3.5], [4.45, 3.5], [4.5, 12], [4.9, 6], [6.4, 6], [6.6, 3.5], [8.1, 3.5], [8.17, 11], [8.6, 3.5], [12, 3.5]],
+};
+const ZT = { // guardian (faces -z)
+  x: [[0, 0], [2.3, .1], [12, .1]],
+  z: [[0, 144.5], [1.25, 144.5], [2.25, 138.5, "i"], [2.5, 138.3], [3.4, 138.6], [4.7, 139.9], [6.4, 139.9], [6.85, 141.6, "o"], [7.15, 141.6],
+      [7.5, 142.0, "o"], [7.8, 141.6], [12, 141.6]],
+  yaw: [[0, 180], [7.1, 180], [7.3, 205, "o"], [7.8, 180], [12, 180]],
+  drop: [[0, 0], [2.3, 0], [2.45, .15], [2.9, 0], [3.7, .05], [4.0, .1], [4.3, .02], [12, 0]],
+  bend: [[0, 22], [.3, -12], [1.1, -12], [1.3, 28], [2.2, 30], [2.45, 48], [2.7, 40], [3.0, 20], [3.4, 15], [3.7, 20], [4.0, 25], [4.7, 18], [6.4, 18],
+         [6.6, -10], [6.9, 15], [7.1, 15], [7.25, -5], [7.6, 10], [7.7, -15], [7.95, 10], [8.2, 25], [8.5, 15], [9.2, 10], [9.8, -6], [12, -6]],
+  twist: [[0, 0], [3.4, 0], [3.7, 55], [4.0, -60, "l"], [4.3, -30], [4.7, 0], [7.8, 0], [8.0, 60], [8.2, -55, "l"], [8.5, -30], [9.0, 0], [12, 0]],
+  headP: [[0, -4], [.3, -40], [1.0, -40], [1.2, 0], [7.6, 0], [7.7, -30], [7.95, 0], [9.4, 0], [9.8, -15], [12, -15]],
+  rS: [[0, 54], [.4, 54], [.6, 90], [1.2, 90], [2.1, 195], [2.3, 195], [2.45, 35, "l"], [2.9, 40], [3.05, 100], [3.3, 95], [3.7, 95], [4.0, 95],
+       [4.35, 80], [4.5, 110], [4.7, 105], [6.4, 105], [6.6, 60], [7.1, 60], [7.6, 50], [8.0, 95], [8.2, 95], [8.5, 70], [9.2, 70], [9.8, 185], [12, 185]],
+  rE: [[0, 74], [.6, 30], [2.1, 20], [2.45, 10], [2.9, 30], [3.05, 20], [4.5, 15], [6.6, 40], [7.6, 50], [8.0, 10], [8.5, 30], [9.8, 10], [12, 10]],
+  rSide: [[0, 9], [.6, 40], [1.2, 9], [3.4, 9], [3.7, 70], [4.0, 85], [4.3, 30], [4.7, 9], [7.8, 9], [8.0, 80], [8.2, 85], [8.5, 30], [9.0, 9], [12, 9]],
+  wrist: [[0, 0], [2.1, 30], [2.45, 90], [2.9, 60], [3.05, 10], [3.7, 40], [4.0, 40], [4.5, 0], [6.4, 0], [8.0, 40], [8.2, 40], [8.5, 10], [9.8, 0], [12, 0]],
+  lS: [[0, 14], [.3, 60], [1.1, 60], [1.3, 40], [2.1, 180], [2.45, 30, "l"], [2.9, 20], [4.7, 30], [6.4, 30], [6.6, 60], [7.1, 40], [7.7, 70], [8.0, 20],
+       [9.4, 20], [9.8, 170], [12, 170]],
+  lE: [[0, 22], [2.1, 20], [2.9, 30], [9.8, 20], [12, 20]],
+  lSide: [[0, -9], [.3, 60], [1.1, 60], [1.3, 0], [2.1, -10], [7.6, 0], [7.7, 60], [8.0, 0], [12, 0]],
+  eyes: [[0, 3.2], [.3, 8], [1.1, 4], [7.6, 4], [7.7, 9], [8.3, 5], [9.4, 5], [10.0, 11], [12, 11]],
+  power: [[0, 0], [9.3, 0], [10.2, 1, "i"], [12, 1]],
+};
+const RIGID = { w: [[6.66, 7.2], [8.15, 99]], z: [] };
+const STANCE = { w: { L: [.15, .2], R: [-.15, -.2] }, z: { L: [.18, .15], R: [-.18, -.15] } };
+
+// slow motion: playback speed of story time
+const SLOW = [[2.32, 2.85, .28], [3.07, 3.15, .35], [3.78, 4.12, .3], [4.45, 4.6, .45], [7.02, 7.55, .25], [8.13, 8.22, .35]];
+function rate(t) { for (const [a, b, r] of SLOW) if (t >= a && t < b) return r; return 1; }
+const REAL = []; { let r = 0; for (let i = 0; i <= END * 1000; i++) { REAL.push(r); r += .001 / rate(i / 1000); } }
+function realOf(st) { const i = Math.max(0, Math.min(REAL.length - 1, Math.round(st * 1000))); return REAL[i]; }
+
+// ---------------------------------------------------------------- foot-planting simulation
+function rootOf(TR, t) { return { x: K(TR.x, t), z: K(TR.z, t), yaw: K(TR.yaw, t) * D }; }
+function homeOf(who, TR, side, t) {
+  const r = rootOf(TR, t), [lat, fwd] = STANCE[who][side], c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+  return [r.x + c * lat + s * fwd, r.z - s * lat + c * fwd];
+}
+function simulateFeet(who, TR) {
+  const DT = 1 / 240, N = Math.ceil((END + 1) / DT), rig = RIGID[who];
+  const out = { L: new Float32Array(N * 4), R: new Float32Array(N * 4), DT };
+  const st = {};
+  for (const side of ["L", "R"]) { const h = homeOf(who, TR, side, -.5); st[side] = { pos: h, step: null }; }
+  const isRigid = t => rig.some(([a, b]) => t >= a && t < b);
+  for (let i = 0; i < N; i++) {
+    const t = i * DT - .5 + .5; // sample from t = 0
+    const rigid = isRigid(t);
+    const r0 = rootOf(TR, t), r1 = rootOf(TR, t + .05), spd = Math.hypot(r1.x - r0.x, r1.z - r0.z) / .05;
+    for (const side of ["L", "R"]) {
+      const f = st[side], other = st[side === "L" ? "R" : "L"];
+      const home = homeOf(who, TR, side, t);
+      if (rigid) { f.pos = home; f.step = null; }
+      else if (f.step) {
+        if (t >= f.step.t1) { f.pos = f.step.to; f.step = null; }
+      } else if (!other.step && Math.hypot(home[0] - f.pos[0], home[1] - f.pos[1]) > .3) {
+        const dur = Math.max(.13, .3 - spd * .028);
+        const ahead = homeOf(who, TR, side, t + dur * .9);
+        f.step = { t0: t, t1: t + dur, from: f.pos, to: ahead, h: Math.min(.22, .08 + spd * .025) };
+      }
+      let x = f.pos[0], z = f.pos[1], y = 0, p = 0;
+      if (f.step) {
+        const q = (t - f.step.t0) / (f.step.t1 - f.step.t0), e = q * q * (3 - 2 * q);
+        x = lerp(f.step.from[0], f.step.to[0], e); z = lerp(f.step.from[1], f.step.to[1], e);
+        y = Math.sin(Math.PI * q) * f.step.h; p = -Math.sin(Math.PI * q) * .4;
+      }
+      out[side].set([x, y, z, p], i * 4);
+    }
+  }
+  return out;
+}
+function footAt(sim, side, t) {
+  const f = Math.max(0, t) / sim.DT, i = Math.min(Math.floor(f), sim.L.length / 4 - 2), k = f - i, a = sim[side];
+  return [0, 1, 2, 3].map(j => lerp(a[i * 4 + j], a[(i + 1) * 4 + j], k));
+}
+const SIM = { w: simulateFeet("w", WT), z: simulateFeet("z", ZT) };
+
+// ---------------------------------------------------------------- shared rig
+// pose -> list of boxes; returns key points. Arms: s = forward swing, e = elbow, side = outward; wrist turns the sword.
+function rigLegs(root, rootPos, yaw, sc, hipH, sim, t, part, col) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (const [side, hx] of [["L", .13], ["R", -.13]]) {
+    const [fx, fy, fz, fp] = footAt(sim, side, t);
+    const wx = (fx - rootPos[0]) / sc, wz = (fz - rootPos[2]) / sc;
+    const lx = c * wx - s * wz, lz = s * wx + c * wz;
+    const dx = lx - hx, dy = (fy + ANKLE) / sc - hipH, dz = lz;
+    const sideA = Math.atan2(dx, -dy), dyy = -Math.hypot(dx, dy);
+    const [thigh, knee] = legIK(dyy, dz);
+    const Lg = M(root, T(hx, hipH, 0), RZ(sideA), RX(-thigh));
+    part(Lg, 0, -L1 / 2, 0, .2, L1 + .04, .22, col.pants);
+    const Sh = M(Lg, T(0, -L1, 0), RX(knee));
+    part(Sh, 0, -L2 / 2, 0, .18, L2, .2, col.pants);
+    part(Sh, 0, -L2 * .45, 0, .21, .16, .23, col.boot);
+    part(M(T(fx, fy + ANKLE * sc, fz), RY(yaw), S(sc, sc, sc), RX(fp)), 0, -.045, .06, .2, .1, .32, col.boot);
+  }
+}
+function wandererPose(t, list) {
+  const add = (m, col, opt = {}) => list && list.push({ m, col, em: opt.em || 0, cast: opt.cast !== false });
+  const part = (base, x, y, zz, sx, sy, sz, col, opt) => add(M(base, T(x, y, zz), S(sx, sy, sz)), col, opt);
+  const k = n => K(WT[n], t);
+  const pos = [k("x"), k("hop"), k("z")], yaw = k("yaw") * D;
+  const breath = Math.sin(t * 2.4);
+  const hipH = .72 - k("drop");
+  const root = M(T(pos[0], pos[1], pos[2]), RY(yaw));
+  rigLegs(root, pos, yaw, 1, hipH, SIM.w, t, part, CH);
+  const torso = M(root, T(0, hipH, 0), RX(k("bend") * D), RY(k("twist") * D), T(0, breath * .006, 0));
+  part(torso, 0, .08, 0, .38, .16, .24, CH.belt);
+  part(torso, 0, .4, 0, .46, .52, .27, CH.cloak);
+  part(torso, 0, .4, .142, .2, .5, .02, CH.cloakIn);
+  part(torso, 0, .7, .02, .42, .1, .3, CH.scarf);
+  part(torso, 0, .42, -.22, .36, .42, .18, CH.pack);
+  part(torso, 0, .7, -.22, .5, .14, .14, CH.roll);
+  let cape = M(torso, T(0, .66, -.16));
+  const vz = K(WT.z, t + .03) - K(WT.z, t - .03), vx = K(WT.x, t + .03) - K(WT.x, t - .03);
+  const motion = Math.min(1, Math.hypot(vz, vx) * 8);
+  for (let i = 0; i < 3; i++) {
+    cape = M(cape, RX((8 + motion * 30 + Math.sin(t * 2.6 + i * 1.3) * (4 + i * 2)) * D));
+    part(cape, 0, -.11, -.02, .5 + i * .03, .24, .03, CH.cloak);
+    cape = M(cape, T(0, -.22, 0));
+  }
+  part(M(torso, T(-.05, .42, -.33), RZ(38 * D)), 0, -.12, 0, .11, .95, .07, CH.leather); // empty sheath
+  const head = M(torso, T(0, .72, .02), RY(-k("twist") * .6 * D), RX(k("headP") * D));
+  part(head, 0, .2, 0, .4, .4, .4, CH.skin);
+  part(head, .09, .2, .201, .07, .06, .01, CH.eye);
+  part(head, -.09, .2, .201, .07, .06, .01, CH.eye);
+  part(head, .0, .1, .201, .1, .025, .01, CH.eye);
+  part(head, 0, .22, -.04, .46, .42, .44, CH.cloak);
+  part(head, 0, .43, -.03, .44, .08, .42, CH.cloak);
+  part(head, 0, .14, -.24, .4, .3, .1, CH.cloak);
+  const armR = M(torso, T(-.29, .6, 0), RZ(-k("rSide") * D), RX(-(k("rS") + breath * 1.5) * D));
+  part(armR, 0, -.15, 0, .16, .32, .17, CH.cloak);
+  const foreR = M(armR, T(0, -.3, 0), RX(-k("rE") * D));
+  part(foreR, 0, -.13, 0, .15, .28, .16, CH.cloak);
+  part(foreR, 0, -.3, .01, .14, .1, .14, CH.skin);
+  const blade = M(foreR, T(0, -.31, 0), RX(k("wrist") * D));
+  const em = k("bladeEm");
+  part(blade, 0, 0, -.02, .06, .06, .24, CH.leather);
+  part(blade, 0, 0, -.16, .08, .08, .07, CH.gold);
+  part(blade, 0, 0, .12, .07, .3, .07, CH.metal);
+  part(blade, 0, 0, .66, .045, .11, 1.0, CH.steel, { em: em * .08 });
+  part(blade, 0, 0, .64, .05, .03, .9, CH.glow, { em, cast: false });
+  const armL = M(torso, T(.29, .6, 0), RZ(k("lSide") * D), RX(-k("lS") * D));
+  part(armL, 0, -.15, 0, .16, .32, .17, CH.cloak);
+  const foreL = M(armL, T(0, -.3, 0), RX(-k("lE") * D));
+  part(foreL, 0, -.13, 0, .15, .28, .16, CH.cloak);
+  part(foreL, 0, -.3, .01, .14, .1, .14, CH.skin);
+  return { pos, head: xform(head, [0, .2, 0]), blade, tip: xform(blade, [0, 0, 1.15]), mid: xform(blade, [0, 0, .6]), em };
+}
+function greatsword(F, part, glow) {
+  part(F, 0, 0, -.06, .075, .075, .34, ZC.rustDark);
+  part(F, 0, 0, -.25, .12, .12, .1, ZC.rust);
+  part(F, 0, 0, .14, .46, .11, .11, ZC.rust);
+  part(F, 0, 0, .95, .075, .26, 1.5, ZC.blade, { em: glow * .03 });
+  part(F, 0, .1, .95, .08, .05, 1.46, ZC.bladeEdge);
+  part(F, 0, 0, 1.75, .07, .15, .14, ZC.blade);
+  part(F, 0, -.04, .8, .085, .03, 1.1, ZC.ember, { em: glow, cast: false });
+  for (let i = 0; i < 4; i++) part(F, 0, -.13, .45 + i * .33, .08, .06, .08, ZC.rustDark);
+}
+const ZS = 1.14;
+let PAUL = null; // pauldron flight, filled after the first evaluation
+function guardianPose(t, list) {
+  const add = (m, col, opt = {}) => list && list.push({ m, col, em: opt.em || 0, cast: opt.cast !== false });
+  const part = (base, x, y, zz, sx, sy, sz, col, opt) => add(M(base, T(x, y, zz), S(sx, sy, sz)), col, opt);
+  const k = n => K(ZT[n], t);
+  const pos = [k("x"), 0, k("z")], yaw = k("yaw") * D;
+  const eyes = k("eyes") * (1 + Math.sin(t * 31) * .08 + Math.sin(t * 13) * .06), power = k("power");
+  const breath = Math.sin(t * 1.3);
+  const root = M(T(pos[0], 0, pos[2]), RY(yaw), S(ZS, ZS, ZS));
+  const hipH = .7 - k("drop");
+  rigLegs(root, pos, yaw, ZS, hipH, SIM.z, t, part, ZC);
+  const torso = M(root, T(0, hipH, 0), RX(k("bend") * D), RY(k("twist") * D), T(0, breath * .008, 0));
+  part(torso, 0, .08, 0, .42, .16, .26, ZC.rustDark);
+  part(torso, 0, .4, 0, .5, .54, .29, ZC.tunic);
+  part(torso, .1, .3, .148, .16, .2, .01, ZC.skin);
+  part(torso, -.12, .52, .148, .1, .12, .01, ZC.skinDark);
+  for (let i = 0; i < 5; i++) {
+    const r = M(torso, T(-.2 + i * .1, -.02, .12), RX(-(8 + Math.sin(t * 2.3 + i * 1.7) * 9) * D));
+    part(r, 0, -.12, 0, .09, .24 - (i % 2) * .08, .02, ZC.rag);
+  }
+  const paulM = M(torso, T(.31, .64, 0));
+  if (t < 7.1) { part(paulM, 0, .04, 0, .26, .12, .34, ZC.rust); part(paulM, .02, -.04, 0, .22, .1, .32, ZC.rustDark); }
+  else part(torso, .29, .62, 0, .14, .12, .3, ZC.skinDark); // bare wound where the armour was
+  const head = M(torso, T(0, .74, .03), RX(k("headP") * D));
+  part(head, 0, .21, 0, .44, .44, .44, ZC.skin);
+  part(head, -.12, .32, .05, .2, .14, .35, ZC.skinDark);
+  part(head, 0, .44, -.05, .4, .06, .3, ZC.rag);
+  part(head, .1, .24, .221, .1, .07, .01, ZC.mouth);
+  part(head, -.1, .24, .221, .1, .07, .01, ZC.mouth);
+  part(head, .1, .24, .224, .06, .04, .01, ZC.eye, { em: eyes, cast: false });
+  part(head, -.1, .24, .224, .06, .04, .01, ZC.eye, { em: eyes, cast: false });
+  const roar = Math.max(seg(t, .25, .45) - seg(t, 1.0, 1.2), seg(t, 7.62, 7.72) - seg(t, 7.9, 8.0));
+  part(head, 0, .08 - roar * .03, .221, .2, .06 + roar * .1, .01, ZC.mouth);
+  const armR = M(torso, T(-.33, .62, 0), RZ(-k("rSide") * D), RX(-(k("rS") + breath * 2) * D));
+  part(armR, 0, -.15, 0, .17, .32, .18, ZC.skin);
+  const foreR = M(armR, T(0, -.3, 0), RX(-k("rE") * D));
+  part(foreR, 0, -.14, 0, .16, .3, .17, ZC.skin);
+  part(foreR, 0, -.31, .01, .15, .1, .15, ZC.skinDark);
+  const armL = M(torso, T(.33, .62, 0), RZ(k("lSide") * D), RX(-(k("lS") - breath * 2) * D));
+  part(armL, 0, -.15, 0, .17, .32, .18, ZC.tunic);
+  const foreL = M(armL, T(0, -.3, 0), RX(-k("lE") * D));
+  part(foreL, 0, -.14, 0, .16, .3, .17, ZC.skin);
+  part(foreL, 0, -.31, .01, .15, .1, .15, ZC.skinDark);
+  const blade = M(foreR, T(0, -.33, 0), RX(k("wrist") * D));
+  const glow = eyes * .25 + power * 12;
+  greatsword(blade, part, glow);
+  return { pos, head: xform(head, [0, .22, 0]), eyes: xform(head, [0, .24, .25]), blade, tip: xform(blade, [0, 0, 1.8]),
+    mid: xform(blade, [0, 0, .9]), paulM, glow, power };
+}
+// pauldron knocked off by the spinning slash
+{ const p0 = guardianPose(7.1, null).paulM; PAUL = { p: [p0[12], p0[13], p0[14]], v: [2.6, 2.4, 1.2] }; }
+function pauldronAt(t) {
+  const dt = t - 7.1, g = 9.8;
+  let y = PAUL.p[1] + PAUL.v[1] * dt - .5 * g * dt * dt, x = PAUL.p[0] + PAUL.v[0] * dt, z = PAUL.p[2] + PAUL.v[2] * dt, rot = dt * 9;
+  const tl = (PAUL.v[1] + Math.sqrt(PAUL.v[1] ** 2 + 2 * g * (PAUL.p[1] - .08))) / g; // landing time
+  if (dt > tl) { const d2 = Math.min(dt - tl, .5); const f = d2 - d2 * d2; x = PAUL.p[0] + PAUL.v[0] * (tl + f * .6); z = PAUL.p[2] + PAUL.v[2] * (tl + f * .6); y = .08; rot = tl * 9 + f * 4; }
+  return M(T(x, y, z), RY(rot * .7), RZ(rot));
+}
+
+// ---------------------------------------------------------------- impact events (positions sampled from the poses)
+const BURSTS = [];
+function burst(t, p, n, o) { BURSTS.push({ t, p, n, spd: 2, life: .6, size: .06, grav: 9, col: hexL("#8d8478"), add: false, seed: BURSTS.length * 37 + 3, up: 1, ...o }); }
+const clashAt = t => { const a = wandererPose(t, null), b = guardianPose(t, null); return [(a.mid[0] + b.mid[0]) / 2, (a.mid[1] + b.mid[1]) / 2, (a.mid[2] + b.mid[2]) / 2]; };
+const SMASH = (() => { const p = guardianPose(2.45, null).tip; return [p[0], .02, p[2]]; })();
+burst(2.45, SMASH, 34, { spd: 3.4, life: 1.3, size: .12, grav: 10, col: hexL("#3c3e45") });
+burst(2.45, SMASH, 30, { spd: 5, life: .55, size: .04, grav: 6, col: hexL("#ff7a2a"), add: true });
+for (const [t, c2] of [[3.1, "#ffd27a"], [4.5, "#bff9ff"], [8.17, "#ffd27a"]]) {
+  const p = clashAt(t);
+  burst(t, p, 30, { spd: 5.5, life: .5, size: .025, grav: 5, col: hexL(c2), add: true });
+  burst(t, p, 14, { spd: 3.5, life: .7, size: .022, grav: 4, col: hexL("#ff7a2a"), add: true });
+}
+for (let t = 4.78; t < 6.36; t += .06) burst(t, clashAt(t), 3, { spd: 3, life: .35, size: .022, grav: 3, col: hexL(rnd(t * 77) < .5 ? "#bff9ff" : "#ffb070"), add: true });
+{ const p = PAUL.p; burst(7.1, p, 26, { spd: 4.5, life: .5, size: .025, grav: 5, col: hexL("#bff9ff"), add: true }); burst(7.1, p, 12, { spd: 2.5, life: .8, size: .05, grav: 8, col: hexL("#4a3c30") }); }
+for (let t = 8.25; t < 8.85; t += .04) { const p = wandererPose(t, null).tip; burst(t, [p[0], .05, p[2]], 3, { spd: 1.8, life: .35, size: .03, grav: 4, col: hexL("#bff9ff"), add: true }); }
+for (let t = 8.2; t < 8.85; t += .07) { const p = wandererPose(t, null).pos; burst(t, [p[0], .02, p[2] + .2], 3, { spd: 1.2, life: .6, size: .07, grav: 2 }); }
+const CRACKS = []; for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + rnd(i) * .5, len = .5 + rnd(i * 3) * 1.1; CRACKS.push({ a, len }); }
+const SHAKES = [[2.45, .22], [3.1, .05], [4.5, .06], [7.1, .08], [8.17, .12]];
+const FLASHES = [[2.45, .25], [3.1, .12], [4.5, .15], [7.1, .15], [8.17, .18]];
+
+// dynamic buffer for blade trails
+const trailVao = gl.createVertexArray(); gl.bindVertexArray(trailVao);
+const trailBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, trailBuf);
+for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12); }
+gl.bindVertexArray(null);
+
+// ---------------------------------------------------------------- shots
+const LIGHT = norm([-.38, .42, .82]);
+const LIGHT_COL = hexL("#9fb6ff").map(c => c * 1.25);
+const FOG_COL = hexL("#40566a").map(c => c * .55);
+const DOOR_LIGHT = [0, 3.2, 150.5];
+const LANTERN = [.45, .22, 136.55];
+function camAt(t, w, z) {
+  if (t < 1.2) { const p = seg(t, 0, 1.2);
+    return { eye: [7.8 - .6 * p, 1.3, 137.1], target: [0, 1.3, 140.3], fov: 40, focus: 8, dof: .25 }; }
+  if (t < 2.32) { const p = seg(t, 1.2, 2.32);
+    return { eye: [-1.9, .55, 134.4 - .2 * p], target: [z.pos[0], 1.5, z.pos[2]], fov: 46, focus: Math.hypot(1.9, z.pos[2] - 134.4), dof: .5 }; }
+  if (t < 2.95) { const p = seg(t, 2.32, 2.95);
+    return { eye: [6.2 - .4 * p, .38, 136.6], target: [.6, .75, 137.3], fov: 42, focus: 5.8, dof: .3 }; }
+  if (t < 4.25) { const p = seg(t, 2.95, 4.25);
+    return { eye: [-4.2 + .6 * p, 1.25, 135.4 + .6 * p], target: [.3, 1.0, 137.7], fov: 44, focus: 4.6, dof: .4 }; }
+  if (t < 6.45) { const p = ease(seg(t, 4.25, 6.45)), a = Math.PI * (-.1 + .5 * p), R = 3.7 - 1.1 * p, L = [.3, 1.5, 138.8];
+    return { eye: [L[0] + Math.cos(a) * R, 1.55 + .15 * Math.sin(p * 3), L[2] + Math.sin(a) * R], target: L, fov: 42, focus: R, dof: .7 }; }
+  if (t < 7.6) { const p = seg(t, 6.45, 7.6);
+    return { eye: [5.6 - .5 * p, 1.45, 138.4], target: [.2, 1.2, 140.6], fov: 44, focus: 5.7, dof: .3 }; }
+  if (t < 8.95) { return { eye: [2.7, 1.4, w.pos[2] - 2.4], target: [.1, 1.25, 141.0], fov: 46, focus: 4.4, dof: .4 }; }
+  const p = seg(t, 8.95, CUT);
+  return { eye: [-1.3, .45, w.pos[2] - 1.8 - .3 * p], target: [.1, 2.0 + .7 * ease(p), 141.6], fov: 50, focus: 5.2, dof: .45 };
+}
+function shakeAt(t) {
+  let a = 0; for (const [t0, amp] of SHAKES) { const dt = t - t0; if (dt >= 0 && dt < .7) a += amp * Math.exp(-dt * 6); }
+  if (t > 4.75 && t < 6.4) a += .012;
+  if (t > 9.6 && t < CUT) a += .015 * seg(t, 9.6, 10.3);
+  return [Math.sin(t * 91) * a, Math.sin(t * 77 + 1) * a * .7, Math.sin(t * 63) * a * .4];
+}
+function flashAt(t) { let f = 0; for (const [t0, a] of FLASHES) { const dt = t - t0; if (dt >= 0 && dt < .3) f = Math.max(f, a * (1 - dt / .3)); } return f; }
+
+// ---------------------------------------------------------------- render
+function useScene(VP, LVP, t, s, cam) {
+  const u = sceneP.u; gl.useProgram(sceneP.p);
+  gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uLightVP, false, LVP);
+  gl.uniform1f(u.uTime, t + 30);
+  gl.uniform3fv(u.uCam, cam); gl.uniform3fv(u.uLightDir, LIGHT); gl.uniform3fv(u.uLightCol, LIGHT_COL);
+  gl.uniform3fv(u.uFogCol, FOG_COL); gl.uniform3fv(u.uCorePos, CORE);
+  gl.uniform1f(u.uFogDens, .0085); gl.uniform1f(u.uFogFall, .022); gl.uniform1f(u.uCoreGlow, 1);
+  gl.uniform3fv(u.uAmbTop, [.05, .075, .13]); gl.uniform3fv(u.uAmbBot, [.02, .022, .03]);
+  gl.uniform3fv(u.uPointPos, LANTERN); gl.uniform3fv(u.uPointCol, [2.4 * s.flicker, 1.25 * s.flicker, .45 * s.flicker]);
+  gl.uniform3fv(u.uPoint2Pos, DOOR_LIGHT); gl.uniform3fv(u.uPoint2Col, [.35 * s.door, 1.5 * s.door, 1.8 * s.door]);
+  gl.uniform3fv(u.uPoint3Pos, s.wBlade); gl.uniform3fv(u.uPoint3Col, [.25 * s.wL, 1.1 * s.wL, 1.3 * s.wL]);
+  gl.uniform3fv(u.uPoint4Pos, s.zBlade); gl.uniform3fv(u.uPoint4Col, [1.6 * s.zL, .45 * s.zL, .15 * s.zL]);
+  gl.uniform1f(u.uRune, 9999); gl.uniform1f(u.uShadowOn, 1); gl.uniform1f(u.uRuneMul, .17);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.uniform1i(u.uShadow, 0);
+}
+function drawObj(mesh, m, tint, em, alpha = 1, fogMul = 1) {
+  const u = sceneP.u;
+  gl.uniformMatrix4fv(u.uM, false, m); gl.uniform3fv(u.uTint, tint);
+  gl.uniform1f(u.uEm, em); gl.uniform1f(u.uAlpha, alpha); gl.uniform1f(u.uFogMul, fogMul);
+  gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+function fsq(prog, fbo, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, w, h); gl.useProgram(prog.p); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+function bindTex(prog, name, unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(prog.u[name], unit); }
+
+function render(t) {
+  setupTargets();
+  const parts = [];
+  const w = wandererPose(t, parts), z = guardianPose(t, parts);
+  const cam0 = camAt(t, w, z), sh = shakeAt(t);
+  const cam = { ...cam0, eye: [cam0.eye[0] + sh[0], cam0.eye[1] + sh[1], cam0.eye[2] + sh[2]] };
+  const s = {
+    flicker: 1 + Math.sin(t * 23) * .05 + Math.sin(t * 37 + 1) * .04, door: 1 + Math.sin(t * 5.3) * .1 + Math.sin(t * 11.7) * .06,
+    wBlade: w.mid, wL: w.em / 6, zBlade: z.mid, zL: z.glow / 3,
+  };
+  const aspect = W / Hh;
+  const VP = mul(perspective(cam.fov * D, aspect, .1, 1500), lookAt(cam.eye, cam.target, [0, 1, 0]));
+  const lc = [0, 0, 139];
+  const LVP = mul(ortho(-18, 18, -18, 18, 1, 160), lookAt([lc[0] + LIGHT[0] * 80, LIGHT[1] * 80, lc[2] + LIGHT[2] * 80], lc, [0, 1, 0]));
+  const ringM = rings.map(r => M(T(0, r.y, CZ), RX(r.tilt), RY(r.dir * (t + 35) * .05 + r.y)));
+  const crownM = M(T(0, CROWN_Y + Math.sin(t * .8) * .4, CZ), RY(t * .02));
+  const coreM = M(T(...CORE), RY(t * .7), RX(t * .45), S(6, 6, 6));
+  // props: lantern left on the ground, the knocked-off pauldron
+  const lanM = T(LANTERN[0], .335, LANTERN[2]);
+  const prop = (base, x, y, zz, sx, sy, sz, col, em = 0) => parts.push({ m: M(base, T(x, y, zz), S(sx, sy, sz)), col, em, cast: em === 0 });
+  prop(lanM, 0, -.05, 0, .03, .1, .03, CH.metal); prop(lanM, 0, -.12, 0, .16, .03, .16, CH.metal);
+  prop(lanM, 0, -.22, 0, .12, .17, .12, CH.glass, 2.6); prop(lanM, 0, -.32, 0, .17, .03, .17, CH.metal);
+  if (t >= 7.1) { const pm = pauldronAt(t); prop(pm, 0, .04, 0, .26, .12, .34, ZC.rust); prop(pm, .02, -.04, 0, .22, .1, .32, ZC.rustDark); }
+  if (t >= 2.45) { // cracks in the stone from the smash
+    const g = Math.min(1, (t - 2.45) / .12);
+    for (const c of CRACKS) parts.push({ m: M(T(SMASH[0], .012, SMASH[2]), RY(c.a), T(0, 0, c.len * g / 2), S(.06, .02, c.len * g)), col: hexL("#0a0a0c"), em: 0, cast: false });
+    parts.push({ m: M(T(SMASH[0], .015, SMASH[2]), S(.5, .02, .5)), col: ZC.ember, em: 3 * Math.max(0, 1 - (t - 2.45) / 2.5), cast: false });
+  }
+
+  // shadow pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo); gl.viewport(0, 0, SHADOW, SHADOW);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+  gl.useProgram(depthP.p); gl.uniformMatrix4fv(depthP.u.uLightVP, false, LVP);
+  const dObj = (mesh, m) => { gl.uniformMatrix4fv(depthP.u.uM, false, m); gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count); };
+  dObj(structMesh, ident());
+  for (const p of parts) if (p.cast) dObj(cube, p.m);
+
+  // scene pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ms ? rt.msFbo : rt.sceneFbo); gl.viewport(0, 0, W, Hh);
+  gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+  gl.depthMask(false);
+  gl.useProgram(skyP.p);
+  const su = skyP.u;
+  gl.uniformMatrix4fv(su.uInvVP, false, invert(VP)); gl.uniform3fv(su.uCam, cam.eye); gl.uniform3fv(su.uLightDir, LIGHT);
+  gl.uniform3fv(su.uLightCol, LIGHT_COL); gl.uniform3fv(su.uFogCol, FOG_COL); gl.uniform3fv(su.uCorePos, CORE);
+  gl.uniform1f(su.uCoreGlow, 1); gl.uniform1f(su.uTime, t);
+  gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.depthMask(true);
+
+  useScene(VP, LVP, t, s, cam.eye);
+  const one = [1, 1, 1];
+  drawObj(terrainMesh, ident(), one, 0);
+  drawObj(decoMesh, ident(), one, 0);
+  drawObj(grassMesh, ident(), one, 0);
+  drawObj(structMesh, ident(), one, 0);
+  drawObj(crownMesh, crownM, one, 0);
+  for (let i = 0; i < rings.length; i++) drawObj(rings[i].mesh, ringM[i], one, 0);
+  drawObj(cube, coreM, hexL("#7ff6ff"), 14, 1, .15);
+  for (const p of parts) drawObj(cube, p.m, p.col, p.em);
+  for (const bx of [-5.5, 5.5]) for (let i = 0; i < 7; i++) {
+    const ph = frac(t * .9 + i / 7 + (bx > 0 ? .37 : 0)), sz = .55 * (1 - ph) + .08, a = rnd(i * 7 + bx) * 6.283;
+    drawObj(cube, M(T(bx + Math.cos(a) * .18 * ph, 2.35 + ph * 1.5, 146.5 + Math.sin(a) * .18 * ph), RY(t * 2 + i), S(sz, sz, sz)), hexL("#7ff6ff"), 7 * (1 - ph * .7), 1, .3);
+  }
+
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  const drawBursts = additive => {
+    for (const e of BURSTS) {
+      if (e.add !== additive) continue;
+      const dt = t - e.t; if (dt < 0 || dt > e.life) continue;
+      for (let i = 0; i < e.n; i++) {
+        const a = rnd(e.seed + i) * 6.283, b = .15 + rnd(e.seed + i * 3.1) * 1.2, sp = e.spd * (.35 + rnd(e.seed + i * 7.7) * .9);
+        const v = [Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp * e.up, Math.sin(a) * Math.cos(b) * sp];
+        const kk = 1 - dt / e.life, sz = e.size * (additive ? kk : (.6 + kk * .6));
+        const py = e.p[1] + v[1] * dt - .5 * e.grav * dt * dt;
+        drawObj(cube, M(T(e.p[0] + v[0] * dt, Math.max(.02, py), e.p[2] + v[2] * dt), RY(a + dt * 5), RX(dt * 4), S(sz, sz, sz * (additive ? 2.2 : 1))),
+          e.col, additive ? 5 : 0, additive ? kk : .95 * Math.min(1, kk * 3));
+      }
+    }
+  };
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  drawBursts(false);
+  // expanding dust ring from the smash
+  if (t > 2.45 && t < 4.2) {
+    const p = (t - 2.45) / 1.75, R = .3 + ease(p, "o") * 3.2;
+    for (let i = 0; i < 28; i++) { const a = i / 28 * 6.283, sz = .25 + p * .5;
+      drawObj(cube, M(T(SMASH[0] + Math.cos(a) * R, .1 + p * .3, SMASH[2] + Math.sin(a) * R), RY(a), S(sz, sz * .6, sz)), hexL("#6d6a66"), 0, .35 * (1 - p)); }
+  }
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  drawBursts(true);
+  // blade motion trails: a continuous ribbon swept by each blade over the last moments
+  for (const [fn, col, b0, b1] of [[wandererPose, CH.glow, .2, 1.12], [guardianPose, ZC.ember, .3, 1.75]]) {
+    const data = [], N = 14;
+    let prev = null;
+    for (let k = 0; k <= N; k++) {
+      const g = k === 0 ? (fn === wandererPose ? w : z) : fn(t - k * .007, null);
+      const a = xform(g.blade, [0, 0, b0]), b = xform(g.blade, [0, 0, b1]);
+      if (prev) {
+        const moved = Math.hypot(b[0] - prev.b[0], b[1] - prev.b[1], b[2] - prev.b[2]);
+        const f0 = Math.min(1, Math.max(0, moved - .015) * 14) * (1 - (k - 1) / N), f1 = f0 * (1 - 1 / N);
+        if (f0 > .01) {
+          const c0 = col.map(v => v * f0), c1 = col.map(v => v * f1), m = [1, 0, 0];
+          const v = (p, c) => data.push(p[0], p[1], p[2], 0, 1, 0, c[0], c[1], c[2], 1, 0, 0);
+          v(prev.a, c0); v(prev.b, c0); v(b, c1); v(prev.a, c0); v(b, c1); v(a, c1);
+        }
+      }
+      prev = { a, b };
+    }
+    if (data.length) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, trailBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+      drawObj({ vao: trailVao, count: data.length / 12 }, ident(), [1, 1, 1], 2.2, .55);
+    }
+  }
+  // embers from the guard's eyes and his powered-up blade
+  for (let i = 0; i < 10; i++) {
+    const sp = .35 + rnd(i * 3.3) * .4, ph = frac(t * sp + rnd(i * 7.1));
+    drawObj(cube, M(T(z.eyes[0] + (rnd(i * 1.9) - .5) * .5, z.eyes[1] - .1 + ph * 1.3, z.eyes[2] + (rnd(i * 5.7) - .5) * .4), RY(i + t), S(.022, .022, .022)), ZC.ember, 9, (1 - ph) * .8);
+  }
+  if (z.power > 0) for (let i = 0; i < 40; i++) {
+    const ph = frac(t * (.6 + rnd(i) * .6) + rnd(i * 2.2)), along = rnd(i * 4.4) * 1.8;
+    const p = xform(z.blade, [(rnd(i * 6.6) - .5) * .5 * ph, (rnd(i * 8.8) - .5) * .5 * ph, along]);
+    drawObj(cube, M(T(p[0], p[1] + ph * .8, p[2]), RY(t * 3 + i), S(.03, .03, .03)), ZC.ember, 10, z.power * (1 - ph));
+  }
+  const pulse = 1 + Math.sin(t * 9) * .08;
+  for (const [bw, a] of [[2.0, 1], [4.5, .16], [9, .05]])
+    drawObj(cube, M(T(CORE[0], CORE[1] + 450, CORE[2]), RY(t * .3), S(bw * pulse, 900, bw * pulse)), hexL("#9ffaff"), 6, a, .15);
+  gl.useProgram(moteP.p);
+  gl.uniformMatrix4fv(moteP.u.uVP, false, VP); gl.uniform1f(moteP.u.uTime, t + 30); gl.uniform1f(moteP.u.uIgn, 1);
+  gl.uniform3fv(moteP.u.uCam, cam.eye); gl.uniform1f(moteP.u.uFogDens, .0085);
+  gl.bindVertexArray(moteVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, MOTES);
+  gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+
+  if (rt.ms) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.msFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.sceneFbo);
+    gl.blitFramebuffer(0, 0, W, Hh, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+  }
+  const L = rt.levels;
+  let src = rt.sceneTex, sw0 = W, sh0 = Hh;
+  for (let i = 1; i <= 2; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, 0);
+    fsq(downP, L[i].plainF, L[i].w, L[i].h); src = L[i].plain; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  src = L[1].plain; sw0 = L[1].w; sh0 = L[1].h;
+  for (let i = 2; i <= 6; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, i === 2 ? (HDR ? 1.1 : .75) : 0);
+    fsq(downP, L[i].bloomF, L[i].w, L[i].h); src = L[i].bloom; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  let upSrc = L[6].bloom;
+  for (let i = 5; i >= 2; i--) {
+    gl.useProgram(upP.p); bindTex(upP, "uSrc", 0, upSrc); bindTex(upP, "uAdd", 1, L[i].bloom);
+    gl.uniform2f(upP.u.uTexel, 1 / L[i + 1].w, 1 / L[i + 1].h);
+    fsq(upP, L[i].upF, L[i].w, L[i].h); upSrc = L[i].up;
+  }
+  const cp = xform(VP, CORE), cw = VP[3] * CORE[0] + VP[7] * CORE[1] + VP[11] * CORE[2] + VP[15];
+  gl.useProgram(raysP.p); bindTex(raysP, "uSrc", 0, L[2].bloom);
+  gl.uniform2f(raysP.u.uLightUv, (cp[0] / cw) * .5 + .5, (cp[1] / cw) * .5 + .5);
+  fsq(raysP, rt.raysF, L[2].w, L[2].h);
+  gl.useProgram(compP.p);
+  bindTex(compP, "uScene", 0, rt.sceneTex); bindTex(compP, "uDepth", 1, rt.depthTex);
+  bindTex(compP, "uBlur", 2, L[2].plain); bindTex(compP, "uBloom", 3, L[2].up); bindTex(compP, "uRays", 4, rt.rays);
+  const cu = compP.u;
+  gl.uniform1f(cu.uExposure, 1.35 + flashAt(t) * 1.2); gl.uniform1f(cu.uFocus, cam.focus); gl.uniform1f(cu.uDof, cam.dof);
+  gl.uniform1f(cu.uNear, .1); gl.uniform1f(cu.uFar, 1500); gl.uniform1f(cu.uTime, t);
+  gl.uniform1f(cu.uFade, t < CUT ? seg(t, 0, .25) : 0);
+  gl.uniform1f(cu.uRaysAmt, cw > 0 ? .35 : 0); gl.uniform1f(cu.uBloomAmt, .6);
+  gl.uniform2f(cu.uRes, W, Hh);
+  const visible = aspect > 1.2 ? Math.min(1, aspect / 2.2) : 1;
+  gl.uniform1f(cu.uBars, (1 - visible) / 2);
+  fsq(compP, null, W, Hh);
+  setOpacity("title", Math.min(seg(t, .2, .6), 1 - seg(t, 1.0, 1.4)));
+  setOpacity("tbc", t > CUT + .25 ? Math.min(seg(t, CUT + .25, CUT + .7), 1 - seg(t, END - .4, END - .05)) : 0);
+}
+const opCache = {};
+function setOpacity(id, v) { v = Math.round(v * 100) / 100; { opCache[id] = v; document.getElementById(id).style.opacity = v; } }
+
+// ---------------------------------------------------------------- sound
+// Every sound is placed on the real-time clock (slow motion stretches story time).
+const SWINGS = [[2.3, .9], [2.88, .6], [3.72, .7], [4.32, .6], [6.72, .8], [7.98, .8]];
+const CLANGS = [[3.1, 1], [4.5, 1.1], [8.17, 1.2]];
+const Sound = {
+  ctx: null, nodes: [],
+  init() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      const c = this.ctx = new AC();
+      this.master = c.createGain(); this.master.gain.value = .75;
+      const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+      this.master.connect(comp); comp.connect(c.destination);
+      this.verb = c.createConvolver();
+      const len = c.sampleRate * 3, ir = c.createBuffer(2, len, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+      this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = .45; this.verb.connect(vg); vg.connect(this.master);
+      const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), nd = nb.getChannelData(0);
+      for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+      this.noise = nb;
+    } catch (e) { this.ctx = null; }
+  },
+  stop() { for (const n of this.nodes) { try { n.stop(); } catch (e) {} } this.nodes = []; },
+  src(buf, loop) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = loop; this.nodes.push(s); return s; },
+  osc(type, f) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = f; this.nodes.push(o); return o; },
+  play(from) {
+    if (!this.ctx) return;
+    this.stop();
+    const c = this.ctx, now = c.currentTime + .03, r0 = realOf(from);
+    const at = st => now + Math.max(0, realOf(st) - r0), cutT = at(CUT), endT = at(END);
+    const fromOk = st => st >= from;
+    const g = v => { const n = c.createGain(); n.gain.value = v; return n; };
+    const env = (node, t0, peak, a, d) => { node.gain.setValueAtTime(0, t0); node.gain.linearRampToValueAtTime(peak, t0 + a); node.gain.exponentialRampToValueAtTime(.0008, t0 + a + d); };
+    const noiseHit = (t0, type, f, q, peak, a, d, toVerb, sweepTo) => {
+      const s = this.src(this.noise, false), fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t0); fl.Q.value = q;
+      if (sweepTo) fl.frequency.exponentialRampToValueAtTime(sweepTo, t0 + a + d);
+      const gg = g(0); env(gg, t0, peak, a, d); s.connect(fl); fl.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb);
+      s.start(t0, Math.random() * 1.2); s.stop(t0 + a + d + .05);
+    };
+    const tone = (t0, type, f, peak, a, d, toVerb, fTo) => {
+      const o = this.osc(type, f), gg = g(0); if (fTo) o.frequency.exponentialRampToValueAtTime(fTo, t0 + a + d);
+      env(gg, t0, peak, a, d); o.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb); o.start(t0); o.stop(t0 + a + d + .05);
+    };
+    // wind + beam hum, cut hard at the end
+    { const s = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 420; bp.Q.value = .5;
+      const gg = g(.1); gg.gain.setValueAtTime(.1, cutT); gg.gain.linearRampToValueAtTime(0, cutT + .04);
+      s.connect(bp); bp.connect(gg); gg.connect(this.master); s.start(now); s.stop(endT); }
+    { const o = this.osc("sine", 880), o2 = this.osc("sine", 1320.5), gg = g(.01); gg.gain.setValueAtTime(.01, cutT); gg.gain.linearRampToValueAtTime(0, cutT + .04);
+      o.connect(gg); o2.connect(gg); gg.connect(this.verb); o.start(now); o2.start(now); o.stop(endT); o2.stop(endT); }
+    // battle drums in real time (about 150 bpm), from the charge to the cut
+    { const beat = 60 / 150, start = at(1.2);
+      for (let tt = start, i = 0; tt < cutT - .05; tt += beat / 2, i++) {
+        if (tt < now) continue;
+        const inSlow = SLOW.some(([a, b]) => tt >= at(a) && tt < at(b));
+        const v = inSlow ? .3 : 1;
+        if (i % 4 === 0 || i % 8 === 3) tone(tt, "sine", 130, .55 * v, .003, .22, false, 42);
+        if (i % 4 === 2) { noiseHit(tt, "bandpass", 1800, .8, .22 * v, .002, .14, true); tone(tt, "triangle", 190, .12 * v, .002, .1); }
+        if (i % 2 === 1) noiseHit(tt, "highpass", 7000, .7, .05 * v, .001, .04);
+        if (i % 16 === 14 || i % 16 === 15) tone(tt, "sine", 95 - (i % 16 - 14) * 15, .35 * v, .003, .25, true, 50);
+      }
+      // low string-like ostinato
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+      const og = g(0); og.gain.setValueAtTime(0, Math.max(now, start)); og.gain.linearRampToValueAtTime(.06, Math.max(now, start) + .5);
+      og.gain.setValueAtTime(.06, cutT); og.gain.linearRampToValueAtTime(0, cutT + .04); lp.connect(og); og.connect(this.master); og.connect(this.verb);
+      const notes = [55, 55, 65.4, 55, 58.3, 55, 49, 51.9];
+      for (const det of [-6, 6]) {
+        const o = this.osc("sawtooth", 55); o.detune.value = det;
+        for (let tt = start, i = 0; tt < cutT; tt += beat / 2, i++) o.frequency.setValueAtTime(notes[i % 8], Math.max(tt, now));
+        o.connect(lp); o.start(now); o.stop(endT);
+      } }
+    // roars
+    for (const [st, len] of [[.28, 1.0], [7.66, .45]]) {
+      if (!fromOk(st)) continue;
+      const tt = at(st), o = this.osc("sawtooth", 60), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 520;
+      const gg = g(0); gg.gain.setValueAtTime(0, tt); gg.gain.linearRampToValueAtTime(.3, tt + .08); gg.gain.setValueAtTime(.3, tt + len * .7); gg.gain.exponentialRampToValueAtTime(.001, tt + len + .3);
+      const trem = this.osc("sine", 13), tg = g(.12); trem.connect(tg); tg.connect(gg.gain);
+      o.frequency.setValueAtTime(70, tt); o.frequency.linearRampToValueAtTime(95, tt + len * .4); o.frequency.linearRampToValueAtTime(55, tt + len);
+      o.connect(lp); lp.connect(gg); gg.connect(this.master); gg.connect(this.verb); o.start(tt); trem.start(tt); o.stop(tt + len + .4); trem.stop(tt + len + .4);
+      noiseHit(tt, "bandpass", 500, 1.5, .2, .06, len, true);
+    }
+    // heavy footsteps of the charge
+    for (let st = 1.35; st < 2.25; st += .17) if (fromOk(st)) { tone(at(st), "sine", 90, .35, .003, .15, false, 40); noiseHit(at(st), "lowpass", 700, .7, .12, .003, .08); }
+    // sword whooshes
+    for (const [st, v] of SWINGS) if (fromOk(st)) { const tt = at(st), d = Math.max(.18, realOf(st + .2) - realOf(st));
+      noiseHit(tt, "bandpass", 500, 1.2, .3 * v, d * .5, d * .6, false, 2600); }
+    // the ground smash
+    if (fromOk(2.45)) { const tt = at(2.45);
+      tone(tt, "sine", 85, 1, .003, 2.2, true, 28); noiseHit(tt, "lowpass", 1200, .7, .8, .002, .9, true, 200);
+      for (let i = 0; i < 12; i++) noiseHit(tt + .12 + rnd(i) * 1.2, "bandpass", 1500 + rnd(i * 3) * 2500, 2, .06, .002, .05); }
+    // clangs: metallic partials + bright noise
+    for (const [st, v] of CLANGS) if (fromOk(st)) { const tt = at(st);
+      noiseHit(tt, "bandpass", 3200, 1.5, .5 * v, .001, .2, true);
+      for (const [f, a] of [[1240, .07], [1873, .06], [2931, .045], [4210, .03], [620, .05]]) tone(tt, "sine", f * (.95 + rnd(st * 9) * .1), a * v, .001, 1.6, true); }
+    // blade lock: grinding metal and crackle
+    if (from < 6.4) { const t0 = at(Math.max(from, 4.75)), t1 = at(6.4);
+      const s = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2600; bp.Q.value = 6;
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.18, t0 + .1); gg.gain.setValueAtTime(.18, t1 - .05); gg.gain.linearRampToValueAtTime(0, t1);
+      const lfo = this.osc("sine", 17), lg = g(.08); lfo.connect(lg); lg.connect(gg.gain);
+      s.connect(bp); bp.connect(gg); gg.connect(this.master); gg.connect(this.verb); s.start(t0); lfo.start(t0); s.stop(t1 + .05); lfo.stop(t1 + .05);
+      const o = this.osc("sawtooth", 98), og = g(0), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 600;
+      og.gain.setValueAtTime(0, t0); og.gain.linearRampToValueAtTime(.08, t0 + .3); og.gain.setValueAtTime(.08, t1 - .05); og.gain.linearRampToValueAtTime(0, t1);
+      o.frequency.setValueAtTime(98, t0); o.frequency.linearRampToValueAtTime(130, t1); o.connect(lp); lp.connect(og); og.connect(this.master); o.start(t0); o.stop(t1 + .05);
+      for (let st = Math.max(from, 4.8); st < 6.35; st += .045 + rnd(st) * .05) noiseHit(at(st), "highpass", 5000, .7, .05, .001, .02); }
+    // pauldron torn off
+    if (fromOk(7.1)) { const tt = at(7.1);
+      noiseHit(tt, "bandpass", 1500, 1, .5, .001, .25, true);
+      for (const [f, a] of [[640, .08], [1010, .06], [1530, .04]]) tone(tt, "square", f, a * .5, .001, .5, true);
+      const land = 7.1 + .75; if (fromOk(land)) { tone(at(land), "sine", 700, .05, .001, .3, true); noiseHit(at(land), "bandpass", 2000, 2, .1, .001, .1); } }
+    // knocked back: boots and blade scraping on stone
+    if (from < 8.85) { const t0 = at(Math.max(from, 8.2)), t1 = at(8.85);
+      const s = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(4200, t0); bp.frequency.exponentialRampToValueAtTime(900, t1); bp.Q.value = 3;
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.25, t0 + .03); gg.gain.exponentialRampToValueAtTime(.001, t1 + .1);
+      s.connect(bp); bp.connect(gg); gg.connect(this.master); gg.connect(this.verb); s.start(t0); s.stop(t1 + .15); }
+    // the guard powers up: rising roar of fire
+    if (from < CUT) { const t0 = at(Math.max(from, 9.2));
+      const o = this.osc("sawtooth", 45), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.setValueAtTime(200, t0); lp.frequency.exponentialRampToValueAtTime(2400, cutT);
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.2, cutT - .05); gg.gain.linearRampToValueAtTime(0, cutT);
+      o.frequency.setValueAtTime(45, t0); o.frequency.exponentialRampToValueAtTime(90, cutT); o.connect(lp); lp.connect(gg); gg.connect(this.master); o.start(t0); o.stop(cutT + .05);
+      const s = this.src(this.noise, true), hp = c.createBiquadFilter(); hp.type = "bandpass"; hp.frequency.setValueAtTime(800, t0); hp.frequency.exponentialRampToValueAtTime(5000, cutT);
+      const ng = g(0); ng.gain.setValueAtTime(0, t0); ng.gain.linearRampToValueAtTime(.18, cutT - .05); ng.gain.linearRampToValueAtTime(0, cutT);
+      s.connect(hp); hp.connect(ng); ng.connect(this.master); s.start(t0); s.stop(cutT + .05); }
+    // cut to black
+    if (fromOk(CUT - .01)) { const tt = at(CUT); tone(tt, "sine", 65, .9, .002, 3, true, 28); noiseHit(tt, "lowpass", 800, .7, .5, .002, 1.2, true); }
+  },
+};
+
+
+return { render, Sound, END, CUT, rate };
+})();
+
+// ================================================================= SCENE 2 of 3
+const SCENE2 = (() => {
+// ================================================================= FIGHT, PART 1
+// Choreography is written as keyframe tracks per fighter. Feet are not keyframed:
+// a small simulation plants and lifts them so they follow the body naturally.
+
+const CH = {
+  skin: hexL("#d9a77e"), cloak: hexL("#3a4a42"), cloakIn: hexL("#262d2a"), pants: hexL("#2e2b35"), boot: hexL("#1e1712"),
+  scarf: hexL("#a33d2b"), pack: hexL("#5a4330"), roll: hexL("#8a6a45"), belt: hexL("#3a2a1e"), metal: hexL("#2a2a2e"),
+  glass: hexL("#ffb760"), eye: hexL("#14110f"), steel: hexL("#9aa4ae"), leather: hexL("#4a3324"), gold: hexL("#b08a4a"),
+  glow: hexL("#7ff6ff"),
+};
+const ZC = {
+  skin: hexL("#6d8a58"), skinDark: hexL("#4f6640"), tunic: hexL("#3a2d3d"), rag: hexL("#2a2130"), pants: hexL("#2d3944"),
+  boot: hexL("#1c1917"), rust: hexL("#6e5a47"), rustDark: hexL("#4a3c30"), eye: hexL("#ff5a24"), mouth: hexL("#120c0c"),
+  blade: hexL("#56524d"), bladeEdge: hexL("#7a756e"), ember: hexL("#ff4a1a"),
+};
+const L1 = .36, L2 = .34, ANKLE = .09;
+function legIK(dy, dz) {
+  const d = Math.min(Math.hypot(dz, dy), L1 + L2 - 1e-3);
+  const a = Math.atan2(dz, -dy);
+  const alpha = Math.acos(Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2))));
+  return [a + alpha, knee];
+}
+
+// ---------------------------------------------------------------- choreography (duel part 2)
+const END = 11.8, CUT = 10.45;
+const WT = { // wanderer
+  x: [[0, .5], [1.1, .5], [1.85, .3], [5.05, .3], [5.45, -1.8, "o"], [5.65, -1.8], [5.95, -.9, "i"], [6.5, -.9], [6.95, -2.6, "o"], [7.2, -2.6],
+      [7.68, -.95, "i"], [8.2, -.95], [8.8, -3.8, "o"], [12, -3.8]],
+  z: [[0, 137.4], [1.1, 137.4], [1.85, 140.2, "s"], [2.1, 140.2], [3.2, 141.4], [3.5, 141.4], [4.0, 138.6, "o"], [4.3, 138.2], [5.05, 138.2],
+      [5.45, 138.1], [5.65, 138.1], [5.95, 139.7], [6.5, 139.7], [6.95, 139.2], [7.68, 139.5], [8.2, 139.5], [8.8, 139.2], [12, 139.2]],
+  hop: [[0, 0], [1.05, 0], [1.15, .15], [1.45, 1.5, "o"], [1.8, .1, "i"], [1.85, 0], [3.5, 0], [3.62, .35, "o"], [3.8, .12], [4.05, .04], [4.3, 0],
+        [5.05, 0], [5.2, .3, "o"], [5.45, 0, "i"], [12, 0]],
+  flip: [[0, 0], [1.15, 0], [1.75, 360], [3.55, 360], [4.25, 0], [12, 0]],
+  roll: [[0, 0], [5.05, 0], [5.45, -360], [12, -360]],
+  yaw: [[0, 0], [5.05, 0], [5.45, 56], [5.65, 56], [5.95, 80], [7.2, 85], [8.8, 88], [12, 88]],
+  drop: [[0, .06], [1.0, .2], [1.1, .25], [1.15, 0], [1.85, .25], [2.0, .35], [2.15, .1], [3.4, .08], [4.3, .4], [4.7, .2], [5.05, .25], [5.45, .4],
+         [5.65, .25], [6.0, .15], [6.5, .1], [7.0, .2], [7.6, .15], [8.2, .15], [8.8, .35], [9.3, .12], [12, .12]],
+  bend: [[0, 8], [1.0, 25], [1.15, -10], [1.6, 20], [1.85, 40], [2.0, 40], [2.2, 15], [3.4, 12], [3.5, -25], [4.3, 25], [4.7, 10], [5.45, 20],
+         [5.95, 25], [6.1, 30], [6.5, 8], [6.6, -15], [7.0, 15], [7.6, 25], [7.7, 20], [8.2, 20], [8.3, -20], [8.8, 20], [9.4, 5], [12, 5]],
+  twist: [[0, 14], [1.6, 14], [1.75, 30], [1.95, -20], [2.15, 10], [2.2, 40], [2.35, -35, "l"], [2.5, 30], [2.65, -30, "l"], [2.8, 35],
+          [2.95, -35, "l"], [3.05, 20], [3.2, -40, "l"], [3.4, 10], [5.85, 45], [6.05, -40, "l"], [6.4, 10], [6.55, 25], [7.5, 20],
+          [7.7, -15, "l"], [8.2, -15], [8.6, 10], [9.5, 0], [12, 0]],
+  headP: [[0, -12], [1.2, 0], [3.5, -20], [4.2, -5], [12, -2]],
+  rS: [[0, 82], [.9, 82], [1.2, 140], [1.6, 175], [1.85, 170], [1.97, 40, "l"], [2.15, 80], [2.2, 150], [2.35, 40, "l"], [2.5, 130], [2.65, 30, "l"],
+       [2.8, 150], [2.95, 45, "l"], [3.05, 100], [3.2, 40, "l"], [3.4, 90], [3.5, 140], [4.3, 60], [4.7, 82], [5.05, 60], [5.45, 60], [5.7, 82],
+       [5.85, 150], [6.05, 40, "l"], [6.4, 82], [6.55, 95], [6.95, 82], [7.3, 140], [7.68, 90, "l"], [8.2, 90], [8.4, 40], [8.8, 60], [9.3, 60],
+       [9.9, 100], [12, 100]],
+  rE: [[0, 22], [1.6, 30], [1.97, 10], [2.15, 22], [3.4, 22], [3.5, 60], [4.3, 40], [5.0, 22], [6.05, 10], [6.4, 22], [7.68, 10], [8.4, 30],
+       [9.9, 40], [12, 40]],
+  rSide: [[0, 4], [2.2, 25], [2.35, -5], [2.5, 20], [2.65, -10], [2.8, 25], [2.95, -5], [3.05, 10], [3.2, -15], [3.4, 4], [5.85, 60], [6.05, -5],
+          [6.4, 4], [12, 4]],
+  wrist: [[0, 70], [1.85, 70], [1.97, 100], [2.15, 70], [2.35, 100], [2.5, 70], [2.65, 100], [2.8, 70], [2.95, 100], [3.05, 70], [3.2, 100],
+          [3.4, 70], [6.05, 100], [6.4, 70], [6.55, 40], [6.95, 70], [7.68, 95], [8.2, 95], [8.4, 70], [9.9, 85], [12, 85]],
+  lS: [[0, -12], [1.1, 30], [1.6, 140], [1.85, 150], [1.97, 50], [2.2, -10], [3.4, -10], [3.5, 60], [4.3, 40], [4.7, -12], [5.05, 30], [5.45, 30],
+       [5.65, -12], [7.3, -30], [7.68, 60], [8.2, 60], [8.4, -30], [8.8, -20], [9.3, -20], [9.9, 95], [12, 95]],
+  lE: [[0, 25], [1.6, 20], [1.97, 40], [2.2, 25], [9.3, 25], [9.9, 50], [12, 50]],
+  lSide: [[0, 26], [1.1, 40], [1.6, 10], [2.2, 30], [3.5, 10], [4.3, 40], [4.7, 26], [7.3, 40], [7.68, 10], [8.4, 50], [9.3, 30], [9.9, -15], [12, -15]],
+  bladeEm: [[0, 3.5], [1.93, 3.5], [1.97, 11], [2.3, 4], [2.34, 8], [2.6, 4], [2.64, 8], [2.9, 4], [2.94, 8], [3.15, 4], [3.19, 8], [3.4, 4],
+            [7.6, 4], [7.7, 9], [8.2, 7], [8.6, 4], [9.3, 4], [10.3, 17, "i"], [12, 17]],
+};
+const ZT = { // guardian
+  x: [[0, .1], [6.7, .1], [7.1, 1.8, "o"], [7.2, 1.8], [7.68, .2, "i"], [8.2, .2], [8.8, 3.3, "o"], [12, 3.3]],
+  z: [[0, 141.6], [1.9, 141.6], [2.1, 141.9], [2.4, 142.3], [2.7, 142.7], [3.0, 143.0], [3.3, 143.2], [4.4, 143.2], [5.3, 139.6], [6.7, 139.6],
+      [7.1, 140.0], [7.68, 139.7], [8.2, 139.7], [8.8, 140.2], [12, 140.2]],
+  hop: [[0, 0], [4.45, 0], [4.6, .2], [4.95, 2.3, "o"], [5.3, .1, "i"], [5.35, 0], [12, 0]],
+  yaw: [[0, 180], [5.35, 180], [5.6, 236], [6.1, 236], [6.3, 250], [6.6, 300], [7.0, 275], [7.2, 265], [12, 268]],
+  drop: [[0, 0], [.4, .05], [.9, .15], [1.2, 0], [1.95, .3], [2.1, .1], [3.4, .05], [4.3, .3], [4.45, .35], [4.6, 0], [5.35, .35], [5.8, .2],
+         [6.2, .05], [7.68, .15], [8.2, .15], [8.8, .25], [9.3, .05], [12, .05]],
+  bend: [[0, -6], [.4, -15], [.9, 45], [1.3, 30], [1.9, 15], [1.95, 25], [2.1, 10], [3.3, 10], [3.5, -10], [3.7, 10], [4.3, 25], [4.6, -10],
+         [5.0, 0], [5.35, 50], [5.8, 45], [6.0, 40], [6.1, -20], [6.3, 10], [6.6, 20], [7.0, 15], [7.6, 25], [8.2, 25], [8.3, -15], [8.8, 15],
+         [9.5, -8], [12, -8]],
+  twist: [[0, 0], [6.1, 0], [6.3, -40], [6.6, 50, "l"], [6.8, 10], [7.2, 0], [12, 0]],
+  headP: [[0, -15], [.4, -20], [.9, 10], [1.3, 0], [6.0, 0], [6.1, -35], [6.5, 0], [9.0, 0], [9.5, -15], [12, -15]],
+  rS: [[0, 185], [.4, 195], [.9, 35, "l"], [1.3, 60], [1.85, 170], [2.1, 165], [2.2, 120], [2.35, 70], [2.5, 120], [2.65, 70], [2.8, 120],
+       [2.95, 70], [3.05, 110], [3.2, 70], [3.3, 90], [3.6, 80], [4.3, 170], [4.95, 200], [5.3, 30, "l"], [5.8, 35], [6.2, 40], [6.45, 95],
+       [6.6, 95], [6.95, 90], [7.3, 150], [7.68, 90, "l"], [8.2, 90], [8.4, 50], [8.8, 70], [9.5, 185], [12, 185]],
+  rE: [[0, 10], [.9, 10], [1.85, 40], [2.1, 40], [3.3, 20], [4.95, 15], [5.3, 10], [6.45, 10], [7.68, 10], [8.4, 30], [9.5, 10], [12, 10]],
+  rSide: [[0, 9], [1.85, 20], [2.1, 20], [3.3, 9], [6.3, 30], [6.45, 80], [6.6, 80], [6.8, 20], [7.2, 9], [12, 9]],
+  wrist: [[0, 0], [.9, 90], [1.3, 40], [1.85, -60], [2.1, -60], [2.2, 20], [3.3, 20], [4.95, 30], [5.3, 90], [5.8, 90], [6.45, 30], [7.68, 95],
+          [8.2, 95], [8.4, 20], [9.5, 0], [12, 0]],
+  lS: [[0, 170], [.4, 180], [.9, 30, "l"], [1.85, 170], [2.1, 160], [2.2, 40], [3.3, 40], [3.5, 60], [4.3, 160], [4.95, 190], [5.3, 30, "l"],
+       [6.1, 70], [6.5, 20], [7.3, 30], [7.68, 60], [8.4, -20], [9.5, 170], [12, 170]],
+  lE: [[0, 20], [1.85, 40], [2.2, 30], [12, 30]],
+  lSide: [[0, 0], [6.1, 50], [6.5, 0], [8.4, 40], [9.0, 0], [12, 0]],
+  eyes: [[0, 11], [1.3, 7], [6.0, 7], [6.15, 12], [6.6, 8], [9.0, 8], [9.5, 14], [12, 14]],
+  power: [[0, 1], [1.0, 1], [1.3, .45], [4.3, .45], [4.9, 1], [5.6, .6], [9.0, .6], [10.2, 1.3], [12, 1.3]],
+  kick: [[0, 0], [3.38, 0], [3.5, 1, "o"], [3.75, 0], [12, 0]],
+};
+const RIGID = { w: [[1.05, 1.9], [3.48, 4.35], [5.0, 5.5], [8.2, 8.85]], z: [[4.45, 5.4], [8.2, 8.85]] };
+const STANCE = { w: { L: [.15, .2], R: [-.15, -.2] }, z: { L: [.18, .15], R: [-.18, -.15] } };
+const SLOW = [[1.3, 1.68, .28], [1.93, 2.0, .4], [3.47, 3.56, .4], [4.85, 5.2, .3], [5.33, 5.42, .35], [7.65, 8.2, .2]];
+function rate(t) { for (const [a, b, r] of SLOW) if (t >= a && t < b) return r; return 1; }
+const REAL = []; { let r = 0; for (let i = 0; i <= END * 1000; i++) { REAL.push(r); r += .001 / rate(i / 1000); } }
+function realOf(st) { const i = Math.max(0, Math.min(REAL.length - 1, Math.round(st * 1000))); return REAL[i]; }
+// left over from part 1
+const OLD_SMASH = [.789, .02, 137.986];
+const OLD_CRACKS = [[.41, 1.4], [.75, 1.19], [1.8, 1.58], [2.41, 1.54], [3.18, .73], [3.77, 1.41], [4.68, 1.54], [5.35, .62], [6.0, .75]];
+const PAULDRON_REST = new Float32Array([-.5768, .7931, -.1956, 0, -.7511, -.6091, -.2547, 0, -.3211, 0, .947, 0, 2.3058, .08, 142.5919, 1]);
+
+// ---------------------------------------------------------------- foot-planting simulation
+function rootOf(TR, t) { return { x: K(TR.x, t), z: K(TR.z, t), yaw: K(TR.yaw, t) * D }; }
+function homeOf(who, TR, side, t) {
+  const r = rootOf(TR, t), [lat, fwd] = STANCE[who][side], c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+  return [r.x + c * lat + s * fwd, r.z - s * lat + c * fwd];
+}
+function simulateFeet(who, TR) {
+  const DT = 1 / 240, N = Math.ceil((END + 1) / DT), rig = RIGID[who];
+  const out = { L: new Float32Array(N * 4), R: new Float32Array(N * 4), DT };
+  const st = {};
+  for (const side of ["L", "R"]) { const h = homeOf(who, TR, side, -.5); st[side] = { pos: h, step: null }; }
+  const isRigid = t => rig.some(([a, b]) => t >= a && t < b);
+  for (let i = 0; i < N; i++) {
+    const t = i * DT - .5 + .5; // sample from t = 0
+    const rigid = isRigid(t);
+    const r0 = rootOf(TR, t), r1 = rootOf(TR, t + .05), spd = Math.hypot(r1.x - r0.x, r1.z - r0.z) / .05;
+    for (const side of ["L", "R"]) {
+      const f = st[side], other = st[side === "L" ? "R" : "L"];
+      const home = homeOf(who, TR, side, t);
+      if (rigid) { f.pos = home; f.step = null; }
+      else if (f.step) {
+        if (t >= f.step.t1) { f.pos = f.step.to; f.step = null; }
+      } else if (!other.step && Math.hypot(home[0] - f.pos[0], home[1] - f.pos[1]) > .3) {
+        const dur = Math.max(.13, .3 - spd * .028);
+        const ahead = homeOf(who, TR, side, t + dur * .9);
+        f.step = { t0: t, t1: t + dur, from: f.pos, to: ahead, h: Math.min(.22, .08 + spd * .025) };
+      }
+      let x = f.pos[0], z = f.pos[1], y = 0, p = 0;
+      if (f.step) {
+        const q = (t - f.step.t0) / (f.step.t1 - f.step.t0), e = q * q * (3 - 2 * q);
+        x = lerp(f.step.from[0], f.step.to[0], e); z = lerp(f.step.from[1], f.step.to[1], e);
+        y = Math.sin(Math.PI * q) * f.step.h; p = -Math.sin(Math.PI * q) * .4;
+      }
+      out[side].set([x, y, z, p], i * 4);
+    }
+  }
+  return out;
+}
+function footAt(sim, side, t) {
+  const f = Math.max(0, t) / sim.DT, i = Math.min(Math.floor(f), sim.L.length / 4 - 2), k = f - i, a = sim[side];
+  return [0, 1, 2, 3].map(j => lerp(a[i * 4 + j], a[(i + 1) * 4 + j], k));
+}
+const SIM = { w: simulateFeet("w", WT), z: simulateFeet("z", ZT) };
+
+// ---------------------------------------------------------------- shared rig
+// pose -> list of boxes; returns key points. Arms: s = forward swing, e = elbow, side = outward; wrist turns the sword.
+function rigLegs(root, rootPos, yaw, sc, hipH, sim, t, part, col, air = 0, kick = 0) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (const [side, hx] of [["L", .13], ["R", -.13]]) {
+    const [fx, fy, fz, fp] = footAt(sim, side, t);
+    const wx = (fx - rootPos[0]) / sc, wz = (fz - rootPos[2]) / sc;
+    const lx = c * wx - s * wz, lz = s * wx + c * wz;
+    let dx = lx - hx, dy = (fy + ANKLE) / sc - hipH - rootPos[1] / sc, dz = lz;
+    if (side === "R" && kick > 0) { dx = lerp(dx, 0, kick); dy = lerp(dy, -.25, kick); dz = lerp(dz, .62, kick); }
+    // in the air the legs tuck up instead of reaching for the ground
+    if (air > 0) { dx = lerp(dx, 0, air); dy = lerp(dy, -.38, air); dz = lerp(dz, side === "L" ? .25 : -.05, air); }
+    const sideA = Math.atan2(dx, -dy), dyy = -Math.hypot(dx, dy);
+    const [thigh, knee] = legIK(dyy, dz);
+    const Lg = M(root, T(hx, hipH, 0), RZ(sideA), RX(-thigh));
+    part(Lg, 0, -L1 / 2, 0, .2, L1 + .04, .22, col.pants);
+    const Sh = M(Lg, T(0, -L1, 0), RX(knee));
+    part(Sh, 0, -L2 / 2, 0, .18, L2, .2, col.pants);
+    part(Sh, 0, -L2 * .45, 0, .21, .16, .23, col.boot);
+    if (air > .5 || (side === "R" && kick > .3)) part(M(Sh, T(0, -L2, 0), RX(-knee + thigh * 0)), 0, -.045, .06, .2, .1, .32, col.boot);
+    else part(M(T(fx, fy + ANKLE * sc, fz), RY(yaw), S(sc, sc, sc), RX(fp)), 0, -.045, .06, .2, .1, .32, col.boot);
+  }
+}
+function wandererPose(t, list) {
+  const add = (m, col, opt = {}) => list && list.push({ m, col, em: opt.em || 0, cast: opt.cast !== false });
+  const part = (base, x, y, zz, sx, sy, sz, col, opt) => add(M(base, T(x, y, zz), S(sx, sy, sz)), col, opt);
+  const k = n => K(WT[n], t);
+  const pos = [k("x"), k("hop"), k("z")], yaw = k("yaw") * D;
+  const breath = Math.sin(t * 2.4);
+  const hipH = .72 - k("drop");
+  const flip = k("flip") * D, roll = k("roll") * D;
+  const spinning = Math.abs(Math.sin(flip / 2)) + Math.abs(Math.sin(roll / 2));
+  const air = Math.min(1, Math.max(seg(pos[1], .08, .3), spinning * 3));
+  const root = M(T(pos[0], pos[1], pos[2]), RY(yaw), T(0, hipH, 0), RX(flip), RZ(roll), T(0, -hipH, 0));
+  rigLegs(root, pos, yaw, 1, hipH, SIM.w, t, part, CH, air);
+  const torso = M(root, T(0, hipH, 0), RX(k("bend") * D), RY(k("twist") * D), T(0, breath * .006, 0));
+  part(torso, 0, .08, 0, .38, .16, .24, CH.belt);
+  part(torso, 0, .4, 0, .46, .52, .27, CH.cloak);
+  part(torso, 0, .4, .142, .2, .5, .02, CH.cloakIn);
+  part(torso, 0, .7, .02, .42, .1, .3, CH.scarf);
+  part(torso, 0, .42, -.22, .36, .42, .18, CH.pack);
+  part(torso, 0, .7, -.22, .5, .14, .14, CH.roll);
+  let cape = M(torso, T(0, .66, -.16));
+  const vz = K(WT.z, t + .03) - K(WT.z, t - .03), vx = K(WT.x, t + .03) - K(WT.x, t - .03);
+  const motion = Math.min(1, Math.hypot(vz, vx) * 8);
+  for (let i = 0; i < 3; i++) {
+    cape = M(cape, RX((8 + motion * 30 + Math.sin(t * 2.6 + i * 1.3) * (4 + i * 2)) * D));
+    part(cape, 0, -.11, -.02, .5 + i * .03, .24, .03, CH.cloak);
+    cape = M(cape, T(0, -.22, 0));
+  }
+  part(M(torso, T(-.05, .42, -.33), RZ(38 * D)), 0, -.12, 0, .11, .95, .07, CH.leather); // empty sheath
+  const head = M(torso, T(0, .72, .02), RY(-k("twist") * .6 * D), RX(k("headP") * D));
+  part(head, 0, .2, 0, .4, .4, .4, CH.skin);
+  part(head, .09, .2, .201, .07, .06, .01, CH.eye);
+  part(head, -.09, .2, .201, .07, .06, .01, CH.eye);
+  part(head, .0, .1, .201, .1, .025, .01, CH.eye);
+  part(head, 0, .22, -.04, .46, .42, .44, CH.cloak);
+  part(head, 0, .43, -.03, .44, .08, .42, CH.cloak);
+  part(head, 0, .14, -.24, .4, .3, .1, CH.cloak);
+  const armR = M(torso, T(-.29, .6, 0), RZ(-k("rSide") * D), RX(-(k("rS") + breath * 1.5) * D));
+  part(armR, 0, -.15, 0, .16, .32, .17, CH.cloak);
+  const foreR = M(armR, T(0, -.3, 0), RX(-k("rE") * D));
+  part(foreR, 0, -.13, 0, .15, .28, .16, CH.cloak);
+  part(foreR, 0, -.3, .01, .14, .1, .14, CH.skin);
+  const blade = M(foreR, T(0, -.31, 0), RX(k("wrist") * D));
+  const em = k("bladeEm");
+  part(blade, 0, 0, -.02, .06, .06, .24, CH.leather);
+  part(blade, 0, 0, -.16, .08, .08, .07, CH.gold);
+  part(blade, 0, 0, .12, .07, .3, .07, CH.metal);
+  part(blade, 0, 0, .66, .045, .11, 1.0, CH.steel, { em: em * .08 });
+  part(blade, 0, 0, .64, .05, .03, .9, CH.glow, { em, cast: false });
+  const armL = M(torso, T(.29, .6, 0), RZ(k("lSide") * D), RX(-k("lS") * D));
+  part(armL, 0, -.15, 0, .16, .32, .17, CH.cloak);
+  const foreL = M(armL, T(0, -.3, 0), RX(-k("lE") * D));
+  part(foreL, 0, -.13, 0, .15, .28, .16, CH.cloak);
+  part(foreL, 0, -.3, .01, .14, .1, .14, CH.skin);
+  return { pos, head: xform(head, [0, .2, 0]), blade, tip: xform(blade, [0, 0, 1.15]), mid: xform(blade, [0, 0, .6]), em };
+}
+function greatsword(F, part, glow) {
+  part(F, 0, 0, -.06, .075, .075, .34, ZC.rustDark);
+  part(F, 0, 0, -.25, .12, .12, .1, ZC.rust);
+  part(F, 0, 0, .14, .46, .11, .11, ZC.rust);
+  part(F, 0, 0, .95, .075, .26, 1.5, ZC.blade, { em: glow * .03 });
+  part(F, 0, .1, .95, .08, .05, 1.46, ZC.bladeEdge);
+  part(F, 0, 0, 1.75, .07, .15, .14, ZC.blade);
+  part(F, 0, -.04, .8, .085, .03, 1.1, ZC.ember, { em: glow, cast: false });
+  for (let i = 0; i < 4; i++) part(F, 0, -.13, .45 + i * .33, .08, .06, .08, ZC.rustDark);
+}
+const ZS = 1.14;
+let PAUL = null; // pauldron flight, filled after the first evaluation
+function guardianPose(t, list) {
+  const add = (m, col, opt = {}) => list && list.push({ m, col, em: opt.em || 0, cast: opt.cast !== false });
+  const part = (base, x, y, zz, sx, sy, sz, col, opt) => add(M(base, T(x, y, zz), S(sx, sy, sz)), col, opt);
+  const k = n => K(ZT[n], t);
+  const pos = [k("x"), k("hop"), k("z")], yaw = k("yaw") * D;
+  const eyes = k("eyes") * (1 + Math.sin(t * 31) * .08 + Math.sin(t * 13) * .06), power = k("power");
+  const breath = Math.sin(t * 1.3);
+  const root = M(T(pos[0], pos[1], pos[2]), RY(yaw), S(ZS, ZS, ZS));
+  const hipH = .7 - k("drop");
+  rigLegs(root, pos, yaw, ZS, hipH, SIM.z, t, part, ZC, seg(pos[1], .1, .4), k("kick"));
+  const torso = M(root, T(0, hipH, 0), RX(k("bend") * D), RY(k("twist") * D), T(0, breath * .008, 0));
+  part(torso, 0, .08, 0, .42, .16, .26, ZC.rustDark);
+  part(torso, 0, .4, 0, .5, .54, .29, ZC.tunic);
+  part(torso, .1, .3, .148, .16, .2, .01, ZC.skin);
+  part(torso, -.12, .52, .148, .1, .12, .01, ZC.skinDark);
+  for (let i = 0; i < 5; i++) {
+    const r = M(torso, T(-.2 + i * .1, -.02, .12), RX(-(8 + Math.sin(t * 2.3 + i * 1.7) * 9) * D));
+    part(r, 0, -.12, 0, .09, .24 - (i % 2) * .08, .02, ZC.rag);
+  }
+  const paulM = M(torso, T(.31, .64, 0));
+  part(torso, .29, .62, 0, .14, .12, .3, ZC.skinDark); // bare wound where the armour was
+  if (t > 6.05) part(torso, -.05, .45, -.148, .36, .06, .01, ZC.ember, { em: 4 * Math.max(.3, 1 - (t - 6.05) / 3), cast: false }); // slash across the back
+  const head = M(torso, T(0, .74, .03), RX(k("headP") * D));
+  part(head, 0, .21, 0, .44, .44, .44, ZC.skin);
+  part(head, -.12, .32, .05, .2, .14, .35, ZC.skinDark);
+  part(head, 0, .44, -.05, .4, .06, .3, ZC.rag);
+  part(head, .1, .24, .221, .1, .07, .01, ZC.mouth);
+  part(head, -.1, .24, .221, .1, .07, .01, ZC.mouth);
+  part(head, .1, .24, .224, .06, .04, .01, ZC.eye, { em: eyes, cast: false });
+  part(head, -.1, .24, .224, .06, .04, .01, ZC.eye, { em: eyes, cast: false });
+  const roar = Math.max(seg(t, .25, .45) - seg(t, 1.0, 1.2), seg(t, 7.62, 7.72) - seg(t, 7.9, 8.0));
+  part(head, 0, .08 - roar * .03, .221, .2, .06 + roar * .1, .01, ZC.mouth);
+  const armR = M(torso, T(-.33, .62, 0), RZ(-k("rSide") * D), RX(-(k("rS") + breath * 2) * D));
+  part(armR, 0, -.15, 0, .17, .32, .18, ZC.skin);
+  const foreR = M(armR, T(0, -.3, 0), RX(-k("rE") * D));
+  part(foreR, 0, -.14, 0, .16, .3, .17, ZC.skin);
+  part(foreR, 0, -.31, .01, .15, .1, .15, ZC.skinDark);
+  const armL = M(torso, T(.33, .62, 0), RZ(k("lSide") * D), RX(-(k("lS") - breath * 2) * D));
+  part(armL, 0, -.15, 0, .17, .32, .18, ZC.tunic);
+  const foreL = M(armL, T(0, -.3, 0), RX(-k("lE") * D));
+  part(foreL, 0, -.14, 0, .16, .3, .17, ZC.skin);
+  part(foreL, 0, -.31, .01, .15, .1, .15, ZC.skinDark);
+  const blade = M(foreR, T(0, -.33, 0), RX(k("wrist") * D));
+  const glow = eyes * .25 + power * 12;
+  greatsword(blade, part, glow);
+  return { pos, head: xform(head, [0, .22, 0]), eyes: xform(head, [0, .24, .25]), blade, tip: xform(blade, [0, 0, 1.8]),
+    mid: xform(blade, [0, 0, .9]), paulM, glow, power };
+}
+// ---------------------------------------------------------------- impact events (positions sampled from the poses)
+const BURSTS = [];
+function burst(t, p, n, o) { BURSTS.push({ t, p, n, spd: 2, life: .6, size: .06, grav: 9, col: hexL("#8d8478"), add: false, seed: BURSTS.length * 37 + 3, up: 1, ...o }); }
+const clashAt = t => { const a = wandererPose(t, null), b = guardianPose(t, null); return [(a.mid[0] + b.mid[0]) / 2, (a.mid[1] + b.mid[1]) / 2, (a.mid[2] + b.mid[2]) / 2]; };
+const spark = (t, p, n, c, sp = 5, life = .5) => { burst(t, p, n, { spd: sp, life, size: .025, grav: 5, col: hexL(c), add: true }); burst(t, p, Math.round(n / 2), { spd: sp * .6, life: life * 1.4, size: .022, grav: 4, col: hexL("#ff7a2a"), add: true }); };
+// fire wave released by the blazing downswing
+const WAVE = { t0: .95, z0: 140.4, speed: 8.5 };
+const waveZ = t => WAVE.z0 - (t - WAVE.t0) * WAVE.speed;
+// aerial strike blocked overhead, the flurry, the kick, the slam, the slash across the back, the backhand, the great clash
+spark(1.97, clashAt(1.97), 40, "#bff9ff", 6, .6);
+burst(1.97, [.15, .03, 141.4], 14, { spd: 2.5, life: .9, size: .09, grav: 10, col: hexL("#3c3e45") });
+for (const t of [2.35, 2.65, 2.95, 3.2]) spark(t, clashAt(t), 18, "#ffd27a", 4.5, .4);
+const SLAM = (() => { const p = guardianPose(5.35, null).tip; return [p[0], .02, p[2]]; })();
+burst(5.35, SLAM, 40, { spd: 4, life: 1.4, size: .13, grav: 10, col: hexL("#3c3e45") });
+burst(5.35, SLAM, 50, { spd: 6, life: .8, size: .045, grav: 3, col: hexL("#ff6a1a"), add: true });
+burst(3.5, (() => { const p = wandererPose(3.5, null).pos; return [p[0], 1.0, p[2] + .1]; })(), 12, { spd: 1.5, life: .5, size: .06, grav: 3 });
+burst(6.05, (() => { const z = guardianPose(6.05, null); return [z.pos[0], 1.3, z.pos[2]]; })(), 30, { spd: 3, life: .7, size: .03, grav: 4, col: hexL("#ff5a1a"), add: true });
+spark(6.55, clashAt(6.55), 26, "#ffd27a", 5, .5);
+const CLASH = clashAt(7.7);
+spark(7.7, CLASH, 40, "#bff9ff", 9, .9); spark(7.7, CLASH, 30, "#ff9a5a", 8, .9);
+for (let t = 4.1; t < 4.3; t += .05) { const p = wandererPose(t, null).pos; burst(t, [p[0], .03, p[2]], 3, { spd: 1.3, life: .6, size: .07, grav: 2 }); }
+for (let t = 8.22; t < 8.85; t += .06) for (const fn of [wandererPose, guardianPose]) { const p = fn(t, null).pos; burst(t, [p[0], .03, p[2]], 3, { spd: 1.3, life: .6, size: .07, grav: 2 }); }
+for (const [t, p] of [[1.88, [.3, .03, 140.2]], [5.45, [-1.8, .03, 138.1]], [5.36, [.1, .03, 139.6]]]) burst(t, p, 14, { spd: 2, life: .8, size: .08, grav: 3 });
+const CRACKS = []; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + rnd(i + 50) * .5, len = .7 + rnd(i * 3 + 50) * 1.6; CRACKS.push({ a, len }); }
+const FIRES = []; for (let i = 0; i < 16; i++) { const a = rnd(i * 4.1) * 6.283, r = .3 + rnd(i * 2.3) * 1.7; FIRES.push([SLAM[0] + Math.cos(a) * r, SLAM[2] + Math.sin(a) * r, .4 + rnd(i) * .6]); }
+const SHAKES = [[.95, .06], [1.97, .12], [3.5, .08], [5.35, .35], [6.05, .05], [6.55, .07], [7.7, .4]];
+const FLASHES = [[1.97, .15], [5.35, .22], [7.7, .3]];
+// dynamic buffer for blade trails
+const trailVao = gl.createVertexArray(); gl.bindVertexArray(trailVao);
+const trailBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, trailBuf);
+for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12); }
+gl.bindVertexArray(null);
+
+// ---------------------------------------------------------------- shots
+const LIGHT = norm([-.38, .42, .82]);
+const LIGHT_COL = hexL("#9fb6ff").map(c => c * 1.25);
+const FOG_COL = hexL("#40566a").map(c => c * .55);
+const DOOR_LIGHT = [0, 3.2, 150.5];
+const LANTERN = [.45, .22, 136.55];
+function camAt(t, w, z) {
+  const wp = w.pos, zp = z.pos;
+  if (t < .9) { const p = seg(t, 0, .9);
+    return { eye: [-1.2, .5, 135.6 - .2 * p], target: [.1, 2.4 - .6 * p, 141.6], fov: 50, focus: 6, dof: .35 }; }
+  if (t < 1.3) return { eye: [6.5, 1.0, 138.8], target: [.3, .7, 138.6], fov: 46, focus: 6.2, dof: .2 };
+  if (t < 2.1) return { eye: [3.4, .55, 138.2 + seg(t, 1.3, 2.1) * 1.2], target: [wp[0], wp[1] + 1.0, wp[2]], fov: 52, focus: 3.4, dof: .35 };
+  if (t < 3.42) { const mz = (wp[2] + zp[2]) / 2; return { eye: [4.1, 1.35, mz - .4], target: [.2, 1.25, mz], fov: 42, focus: 4, dof: .4 }; }
+  if (t < 4.42) return { eye: [-5.2, 1.15, 140.3], target: [0, .9, 140.2], fov: 46, focus: 5.2, dof: .25 };
+  if (t < 5.62) return { eye: [1.7, .32, 136.4], target: [zp[0], zp[1] + 1.3, zp[2]], fov: 56, focus: Math.hypot(zp[2] - 136.4, zp[1] + 1), dof: .3 };
+  if (t < 7.0) { const p = seg(t, 5.62, 7.0); return { eye: [-4.4 + .4 * p, 1.45, 136.8], target: [-.5, 1.1, 139.6], fov: 44, focus: 4.8, dof: .35 }; }
+  if (t < 8.25) { const p = ease(seg(t, 7.0, 8.25)), a = Math.PI * (.28 + .5 * p), R = 4.6 - .6 * p, C = [CLASH[0], 1.35, CLASH[2]];
+    return { eye: [C[0] + Math.cos(a) * R, 1.3 + .4 * p, C[2] + Math.sin(a) * R], target: C, fov: 46, focus: R, dof: .25 }; }
+  if (t < 8.9) return { eye: [-.3, 2.1, 131.4], target: [-.2, 1.0, 139.6], fov: 50, focus: 8.5, dof: .15 };
+  const p = seg(t, 8.9, CUT);
+  return { eye: [-.3, 1.15, 132.9 + .8 * ease(p)], target: [-.2, 1.75, 141], fov: 46, focus: 7, dof: .2 };
+}
+function shakeAt(t) {
+  let a = 0; for (const [t0, amp] of SHAKES) { const dt = t - t0; if (dt >= 0 && dt < .7) a += amp * Math.exp(-dt * 6); }
+  if (t > 9.4 && t < CUT) a += .02 * seg(t, 9.4, 10.3);
+  return [Math.sin(t * 91) * a, Math.sin(t * 77 + 1) * a * .7, Math.sin(t * 63) * a * .4];
+}
+function flashAt(t) { let f = 0; for (const [t0, a] of FLASHES) { const dt = t - t0; if (dt >= 0 && dt < .3) f = Math.max(f, a * (1 - dt / .3)); } return f; }
+
+// ---------------------------------------------------------------- render
+function useScene(VP, LVP, t, s, cam) {
+  const u = sceneP.u; gl.useProgram(sceneP.p);
+  gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uLightVP, false, LVP);
+  gl.uniform1f(u.uTime, t + 30);
+  gl.uniform3fv(u.uCam, cam); gl.uniform3fv(u.uLightDir, LIGHT); gl.uniform3fv(u.uLightCol, LIGHT_COL);
+  gl.uniform3fv(u.uFogCol, FOG_COL); gl.uniform3fv(u.uCorePos, CORE);
+  gl.uniform1f(u.uFogDens, .0085); gl.uniform1f(u.uFogFall, .022); gl.uniform1f(u.uCoreGlow, 1);
+  gl.uniform3fv(u.uAmbTop, [.05, .075, .13]); gl.uniform3fv(u.uAmbBot, [.02, .022, .03]);
+  gl.uniform3fv(u.uPointPos, LANTERN); gl.uniform3fv(u.uPointCol, [2.4 * s.flicker, 1.25 * s.flicker, .45 * s.flicker]);
+  const dl = s.door * (1 + 1.5 * seg(t, 9.3, 10.3)); gl.uniform3fv(u.uPoint2Pos, DOOR_LIGHT); gl.uniform3fv(u.uPoint2Col, [.35 * dl, 1.5 * dl, 1.8 * dl]);
+  gl.uniform3fv(u.uPoint3Pos, s.wBlade); gl.uniform3fv(u.uPoint3Col, [.25 * s.wL, 1.1 * s.wL, 1.3 * s.wL]);
+  gl.uniform3fv(u.uPoint4Pos, s.zBlade); gl.uniform3fv(u.uPoint4Col, [1.6 * s.zL, .45 * s.zL, .15 * s.zL]);
+  gl.uniform1f(u.uRune, 9999); gl.uniform1f(u.uShadowOn, 1); gl.uniform1f(u.uRuneMul, s.runeMul);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.uniform1i(u.uShadow, 0);
+}
+function drawObj(mesh, m, tint, em, alpha = 1, fogMul = 1) {
+  const u = sceneP.u;
+  gl.uniformMatrix4fv(u.uM, false, m); gl.uniform3fv(u.uTint, tint);
+  gl.uniform1f(u.uEm, em); gl.uniform1f(u.uAlpha, alpha); gl.uniform1f(u.uFogMul, fogMul);
+  gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+function fsq(prog, fbo, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, w, h); gl.useProgram(prog.p); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+function bindTex(prog, name, unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(prog.u[name], unit); }
+
+function render(t) {
+  setupTargets();
+  const parts = [];
+  const w = wandererPose(t, parts), z = guardianPose(t, parts);
+  const cam0 = camAt(t, w, z), sh = shakeAt(t);
+  const cam = { ...cam0, eye: [cam0.eye[0] + sh[0], cam0.eye[1] + sh[1], cam0.eye[2] + sh[2]] };
+  const s = {
+    flicker: 1 + Math.sin(t * 23) * .05 + Math.sin(t * 37 + 1) * .04, door: 1 + Math.sin(t * 5.3) * .1 + Math.sin(t * 11.7) * .06,
+    wBlade: w.mid, wL: w.em / 6, zBlade: z.mid, zL: z.glow / 3, runeMul: .17 + .3 * seg(t, 9.3, 10.3),
+  };
+  const aspect = W / Hh;
+  const VP = mul(perspective(cam.fov * D, aspect, .1, 1500), lookAt(cam.eye, cam.target, [0, 1, 0]));
+  const lc = [0, 0, 139];
+  const LVP = mul(ortho(-18, 18, -18, 18, 1, 160), lookAt([lc[0] + LIGHT[0] * 80, LIGHT[1] * 80, lc[2] + LIGHT[2] * 80], lc, [0, 1, 0]));
+  const ringM = rings.map(r => M(T(0, r.y, CZ), RX(r.tilt), RY(r.dir * (t + 35) * .05 + r.y)));
+  const crownM = M(T(0, CROWN_Y + Math.sin(t * .8) * .4, CZ), RY(t * .02));
+  const coreM = M(T(...CORE), RY(t * .7), RX(t * .45), S(6, 6, 6));
+  // props: lantern left on the ground, the knocked-off pauldron
+  const lanM = T(LANTERN[0], .335, LANTERN[2]);
+  const prop = (base, x, y, zz, sx, sy, sz, col, em = 0) => parts.push({ m: M(base, T(x, y, zz), S(sx, sy, sz)), col, em, cast: em === 0 });
+  prop(lanM, 0, -.05, 0, .03, .1, .03, CH.metal); prop(lanM, 0, -.12, 0, .16, .03, .16, CH.metal);
+  prop(lanM, 0, -.22, 0, .12, .17, .12, CH.glass, 2.6); prop(lanM, 0, -.32, 0, .17, .03, .17, CH.metal);
+  { const pm = PAULDRON_REST; prop(pm, 0, .04, 0, .26, .12, .34, ZC.rust); prop(pm, .02, -.04, 0, .22, .1, .32, ZC.rustDark); }
+  const crackSet = (c0, list, g, glow) => {
+    for (const [a, len] of list) parts.push({ m: M(T(c0[0], .012, c0[2]), RY(a), T(0, 0, len * g / 2), S(.06, .02, len * g)), col: hexL("#0a0a0c"), em: 0, cast: false });
+    if (glow > 0) parts.push({ m: M(T(c0[0], .015, c0[2]), S(.6, .02, .6)), col: ZC.ember, em: glow, cast: false });
+  };
+  crackSet(OLD_SMASH, OLD_CRACKS, 1, 0);
+  if (t >= 5.35) crackSet(SLAM, CRACKS.map(c => [c.a, c.len]), Math.min(1, (t - 5.35) / .12), 4 * Math.max(0, 1 - (t - 5.35) / 3));
+  // scorched trail left by the fire wave
+  if (t > WAVE.t0) { const zEnd = Math.max(waveZ(t), 134.2);
+    for (let zz = WAVE.z0; zz > zEnd; zz -= .5) parts.push({ m: M(T(.1 + Math.sin(zz * 3) * .1, .011, zz), S(2.2, .02, .5)), col: hexL("#0d0b0a"), em: 0, cast: false }); }
+  // shadow pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo); gl.viewport(0, 0, SHADOW, SHADOW);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+  gl.useProgram(depthP.p); gl.uniformMatrix4fv(depthP.u.uLightVP, false, LVP);
+  const dObj = (mesh, m) => { gl.uniformMatrix4fv(depthP.u.uM, false, m); gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count); };
+  dObj(structMesh, ident());
+  for (const p of parts) if (p.cast) dObj(cube, p.m);
+
+  // scene pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ms ? rt.msFbo : rt.sceneFbo); gl.viewport(0, 0, W, Hh);
+  gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+  gl.depthMask(false);
+  gl.useProgram(skyP.p);
+  const su = skyP.u;
+  gl.uniformMatrix4fv(su.uInvVP, false, invert(VP)); gl.uniform3fv(su.uCam, cam.eye); gl.uniform3fv(su.uLightDir, LIGHT);
+  gl.uniform3fv(su.uLightCol, LIGHT_COL); gl.uniform3fv(su.uFogCol, FOG_COL); gl.uniform3fv(su.uCorePos, CORE);
+  gl.uniform1f(su.uCoreGlow, 1); gl.uniform1f(su.uTime, t);
+  gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.depthMask(true);
+
+  useScene(VP, LVP, t, s, cam.eye);
+  const one = [1, 1, 1];
+  drawObj(terrainMesh, ident(), one, 0);
+  drawObj(decoMesh, ident(), one, 0);
+  drawObj(grassMesh, ident(), one, 0);
+  drawObj(structMesh, ident(), one, 0);
+  drawObj(crownMesh, crownM, one, 0);
+  for (let i = 0; i < rings.length; i++) drawObj(rings[i].mesh, ringM[i], one, 0);
+  drawObj(cube, coreM, hexL("#7ff6ff"), 14, 1, .15);
+  for (const p of parts) drawObj(cube, p.m, p.col, p.em);
+  for (const bx of [-5.5, 5.5]) for (let i = 0; i < 7; i++) {
+    const ph = frac(t * .9 + i / 7 + (bx > 0 ? .37 : 0)), sz = .55 * (1 - ph) + .08, a = rnd(i * 7 + bx) * 6.283;
+    drawObj(cube, M(T(bx + Math.cos(a) * .18 * ph, 2.35 + ph * 1.5, 146.5 + Math.sin(a) * .18 * ph), RY(t * 2 + i), S(sz, sz, sz)), hexL("#7ff6ff"), 7 * (1 - ph * .7), 1, .3);
+  }
+
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  const drawBursts = additive => {
+    for (const e of BURSTS) {
+      if (e.add !== additive) continue;
+      const dt = t - e.t; if (dt < 0 || dt > e.life) continue;
+      for (let i = 0; i < e.n; i++) {
+        const a = rnd(e.seed + i) * 6.283, b = .15 + rnd(e.seed + i * 3.1) * 1.2, sp = e.spd * (.35 + rnd(e.seed + i * 7.7) * .9);
+        const v = [Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp * e.up, Math.sin(a) * Math.cos(b) * sp];
+        const kk = 1 - dt / e.life, sz = e.size * (additive ? kk : (.6 + kk * .6));
+        const py = e.p[1] + v[1] * dt - .5 * e.grav * dt * dt;
+        drawObj(cube, M(T(e.p[0] + v[0] * dt, Math.max(.02, py), e.p[2] + v[2] * dt), RY(a + dt * 5), RX(dt * 4), S(sz, sz, sz * (additive ? 2.2 : 1))),
+          e.col, additive ? 5 : 0, additive ? kk : .95 * Math.min(1, kk * 3));
+      }
+    }
+  };
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  drawBursts(false);
+  // dust rings
+  for (const [t0, c0, Rm] of [[5.35, SLAM, 4.5], [7.7, [CLASH[0], 0, CLASH[2]], 6]]) {
+    if (t <= t0 || t > t0 + 1.8) continue;
+    const p = (t - t0) / 1.8, R = .3 + ease(p, "o") * Rm;
+    for (let i = 0; i < 32; i++) { const a = i / 32 * 6.283, sz = .3 + p * .6, px = c0[0] + Math.cos(a) * R, pz = c0[2] + Math.sin(a) * R;
+      const near = Math.hypot(px - cam.eye[0], .2 - cam.eye[1], pz - cam.eye[2]); if (near < 2.5) continue;
+      drawObj(cube, M(T(px, .1 + p * .3, pz), RY(a), S(sz, sz * .6, sz)), hexL("#6d6a66"), 0, .32 * (1 - p) * seg(near, 2.5, 4.5)); }
+  }
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  drawBursts(true);
+  const flame = (x, y, zz, h, k, inten) => { // one flickering column of fire blocks
+    for (let j = 0; j < 4; j++) { const ph = frac(t * (1.6 + rnd(k + j) * .8) + rnd(k * 3 + j)), sz = (.24 - j * .04) * (1 - ph * .6);
+      drawObj(cube, M(T(x + Math.sin(t * 7 + k + j) * .05, y + ph * h, zz), RY(t * 3 + k * 2 + j), S(sz, sz, sz)), j < 2 ? hexL("#ff6a1a") : hexL("#ffb347"), 1.8 * inten * (1 - ph * .7), (1 - ph) * .7); }
+  };
+  if (t > WAVE.t0 && t < WAVE.t0 + 1.0) { const zz = waveZ(t), fade = 1 - seg(t, WAVE.t0 + .75, WAVE.t0 + 1.0);
+    for (let i = 0; i < 9; i++) flame(-1.1 + i * .27 + .1, 0, zz + Math.sin(i * 2.3) * .15, .8 + Math.sin(i * 1.7) * .25, i * 13, 1.1 * fade); }
+  if (t > 5.35) for (let i = 0; i < FIRES.length; i++) { const [fx, fz, h] = FIRES[i]; flame(fx, 0, fz, h * .7, 100 + i * 7, .7 * Math.max(.1, 1 - (t - 5.35) / 2.5)); }
+  // shockwave rings of the great clash
+  if (t > 7.7 && t < 9.2) { const p = (t - 7.7) / 1.5;
+    for (const [col, rm, y] of [[CH.glow, 10, .25], [ZC.ember, 8, .45]]) { const R = .5 + ease(p, "o") * rm, n = 64, sl = 2 * Math.PI * R / n * 1.05;
+      for (let i = 0; i < n; i++) { const a = i / n * 6.283, px = CLASH[0] + Math.cos(a) * R, pz = CLASH[2] + Math.sin(a) * R;
+        const near = Math.hypot(px - cam.eye[0], y - cam.eye[1], pz - cam.eye[2]); if (near < 3) continue; // never sweep through the lens
+        drawObj(cube, M(T(px, y, pz), RY(-a), S(.06, .06, sl)), col, 2.5, .55 * (1 - p) * (1 - p) * seg(near, 3, 5) * seg(p, 0, .12)); } } }
+  // cyan embers rising around the wanderer's blade as it powers up
+  { const pw = seg(t, 9.3, 10.3); if (pw > 0) for (let i = 0; i < 30; i++) {
+    const ph = frac(t * (.6 + rnd(i + 9) * .6) + rnd(i * 2.9)), p = xform(w.blade, [(rnd(i * 6.1) - .5) * .4 * ph, (rnd(i * 8.3) - .5) * .4 * ph, rnd(i * 4.7) * 1.1]);
+    drawObj(cube, M(T(p[0], p[1] + ph * .7, p[2]), RY(t * 3 + i), S(.025, .025, .025)), CH.glow, 10, pw * (1 - ph)); } }
+  // blade motion trails: a continuous ribbon swept by each blade over the last moments
+  for (const [fn, col, b0, b1] of [[wandererPose, CH.glow, .2, 1.12], [guardianPose, ZC.ember, .3, 1.75]]) {
+    const data = [], N = 14;
+    let prev = null;
+    for (let k = 0; k <= N; k++) {
+      const g = k === 0 ? (fn === wandererPose ? w : z) : fn(t - k * .007, null);
+      const a = xform(g.blade, [0, 0, b0]), b = xform(g.blade, [0, 0, b1]);
+      if (prev) {
+        const moved = Math.hypot(b[0] - prev.b[0], b[1] - prev.b[1], b[2] - prev.b[2]);
+        const f0 = Math.min(1, Math.max(0, moved - .015) * 14) * (1 - (k - 1) / N), f1 = f0 * (1 - 1 / N);
+        if (f0 > .01) {
+          const c0 = col.map(v => v * f0), c1 = col.map(v => v * f1), m = [1, 0, 0];
+          const v = (p, c) => data.push(p[0], p[1], p[2], 0, 1, 0, c[0], c[1], c[2], 1, 0, 0);
+          v(prev.a, c0); v(prev.b, c0); v(b, c1); v(prev.a, c0); v(b, c1); v(a, c1);
+        }
+      }
+      prev = { a, b };
+    }
+    if (data.length) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, trailBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+      drawObj({ vao: trailVao, count: data.length / 12 }, ident(), [1, 1, 1], 2.2, .55);
+    }
+  }
+  // embers from the guard's eyes and his powered-up blade
+  for (let i = 0; i < 10; i++) {
+    const sp = .35 + rnd(i * 3.3) * .4, ph = frac(t * sp + rnd(i * 7.1));
+    drawObj(cube, M(T(z.eyes[0] + (rnd(i * 1.9) - .5) * .5, z.eyes[1] - .1 + ph * 1.3, z.eyes[2] + (rnd(i * 5.7) - .5) * .4), RY(i + t), S(.022, .022, .022)), ZC.ember, 9, (1 - ph) * .8);
+  }
+  if (z.power > 0) for (let i = 0; i < 40; i++) {
+    const ph = frac(t * (.6 + rnd(i) * .6) + rnd(i * 2.2)), along = rnd(i * 4.4) * 1.8;
+    const p = xform(z.blade, [(rnd(i * 6.6) - .5) * .5 * ph, (rnd(i * 8.8) - .5) * .5 * ph, along]);
+    drawObj(cube, M(T(p[0], p[1] + ph * .8, p[2]), RY(t * 3 + i), S(.03, .03, .03)), ZC.ember, 10, z.power * (1 - ph));
+  }
+  const pulse = 1 + Math.sin(t * 9) * .08;
+  for (const [bw, a] of [[2.0, 1], [4.5, .16], [9, .05]])
+    drawObj(cube, M(T(CORE[0], CORE[1] + 450, CORE[2]), RY(t * .3), S(bw * pulse, 900, bw * pulse)), hexL("#9ffaff"), 6, a, .15);
+  gl.useProgram(moteP.p);
+  gl.uniformMatrix4fv(moteP.u.uVP, false, VP); gl.uniform1f(moteP.u.uTime, t + 30); gl.uniform1f(moteP.u.uIgn, 1);
+  gl.uniform3fv(moteP.u.uCam, cam.eye); gl.uniform1f(moteP.u.uFogDens, .0085);
+  gl.bindVertexArray(moteVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, MOTES);
+  gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+
+  if (rt.ms) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.msFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.sceneFbo);
+    gl.blitFramebuffer(0, 0, W, Hh, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+  }
+  const L = rt.levels;
+  let src = rt.sceneTex, sw0 = W, sh0 = Hh;
+  for (let i = 1; i <= 2; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, 0);
+    fsq(downP, L[i].plainF, L[i].w, L[i].h); src = L[i].plain; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  src = L[1].plain; sw0 = L[1].w; sh0 = L[1].h;
+  for (let i = 2; i <= 6; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, i === 2 ? (HDR ? 1.1 : .75) : 0);
+    fsq(downP, L[i].bloomF, L[i].w, L[i].h); src = L[i].bloom; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  let upSrc = L[6].bloom;
+  for (let i = 5; i >= 2; i--) {
+    gl.useProgram(upP.p); bindTex(upP, "uSrc", 0, upSrc); bindTex(upP, "uAdd", 1, L[i].bloom);
+    gl.uniform2f(upP.u.uTexel, 1 / L[i + 1].w, 1 / L[i + 1].h);
+    fsq(upP, L[i].upF, L[i].w, L[i].h); upSrc = L[i].up;
+  }
+  const cp = xform(VP, CORE), cw = VP[3] * CORE[0] + VP[7] * CORE[1] + VP[11] * CORE[2] + VP[15];
+  gl.useProgram(raysP.p); bindTex(raysP, "uSrc", 0, L[2].bloom);
+  gl.uniform2f(raysP.u.uLightUv, (cp[0] / cw) * .5 + .5, (cp[1] / cw) * .5 + .5);
+  fsq(raysP, rt.raysF, L[2].w, L[2].h);
+  gl.useProgram(compP.p);
+  bindTex(compP, "uScene", 0, rt.sceneTex); bindTex(compP, "uDepth", 1, rt.depthTex);
+  bindTex(compP, "uBlur", 2, L[2].plain); bindTex(compP, "uBloom", 3, L[2].up); bindTex(compP, "uRays", 4, rt.rays);
+  const cu = compP.u;
+  gl.uniform1f(cu.uExposure, 1.35 + flashAt(t) * 1.2); gl.uniform1f(cu.uFocus, cam.focus); gl.uniform1f(cu.uDof, cam.dof);
+  gl.uniform1f(cu.uNear, .1); gl.uniform1f(cu.uFar, 1500); gl.uniform1f(cu.uTime, t);
+  gl.uniform1f(cu.uFade, t < CUT ? 1 : 0);
+  gl.uniform1f(cu.uRaysAmt, cw > 0 ? .35 : 0); gl.uniform1f(cu.uBloomAmt, .6);
+  gl.uniform2f(cu.uRes, W, Hh);
+  const visible = aspect > 1.2 ? Math.min(1, aspect / 2.2) : 1;
+  gl.uniform1f(cu.uBars, (1 - visible) / 2);
+  fsq(compP, null, W, Hh);
+  setOpacity("tbc", t > CUT + .25 ? Math.min(seg(t, CUT + .25, CUT + .7), 1 - seg(t, END - .4, END - .05)) : 0);
+}
+const opCache = {};
+function setOpacity(id, v) { v = Math.round(v * 100) / 100; { opCache[id] = v; document.getElementById(id).style.opacity = v; } }
+
+// ---------------------------------------------------------------- sound
+// Every sound is placed on the real-time clock (slow motion stretches story time).
+const SWINGS = [[.9, 1], [1.2, .5], [1.93, .8], [2.33, .5], [2.63, .5], [2.93, .5], [3.18, .5], [4.95, .9], [6.02, .7], [6.5, .8], [7.6, 1]];
+const CLANGS = [[1.97, 1.2], [2.35, .6], [2.65, .6], [2.95, .65], [3.2, .7], [6.55, 1]];
+const Sound = {
+  ctx: null, nodes: [],
+  init() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      const c = this.ctx = new AC();
+      this.master = c.createGain(); this.master.gain.value = .75;
+      const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+      this.master.connect(comp); comp.connect(c.destination);
+      this.verb = c.createConvolver();
+      const len = c.sampleRate * 3, ir = c.createBuffer(2, len, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+      this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = .45; this.verb.connect(vg); vg.connect(this.master);
+      const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), nd = nb.getChannelData(0);
+      for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+      this.noise = nb;
+    } catch (e) { this.ctx = null; }
+  },
+  stop() { for (const n of this.nodes) { try { n.stop(); } catch (e) {} } this.nodes = []; },
+  src(buf, loop) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = loop; this.nodes.push(s); return s; },
+  osc(type, f) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = f; this.nodes.push(o); return o; },
+  play(from) {
+    if (!this.ctx) return;
+    this.stop();
+    const c = this.ctx, now = c.currentTime + .03, r0 = realOf(from);
+    const at = st => now + Math.max(0, realOf(st) - r0), cutT = at(CUT), endT = at(END);
+    const fromOk = st => st >= from;
+    const g = v => { const n = c.createGain(); n.gain.value = v; return n; };
+    const env = (node, t0, peak, a, d) => { node.gain.setValueAtTime(0, t0); node.gain.linearRampToValueAtTime(peak, t0 + a); node.gain.exponentialRampToValueAtTime(.0008, t0 + a + d); };
+    const noiseHit = (t0, type, f, q, peak, a, d, toVerb, sweepTo) => {
+      const s = this.src(this.noise, false), fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t0); fl.Q.value = q;
+      if (sweepTo) fl.frequency.exponentialRampToValueAtTime(sweepTo, t0 + a + d);
+      const gg = g(0); env(gg, t0, peak, a, d); s.connect(fl); fl.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb);
+      s.start(t0, Math.random() * 1.2); s.stop(t0 + a + d + .05);
+    };
+    const tone = (t0, type, f, peak, a, d, toVerb, fTo) => {
+      const o = this.osc(type, f), gg = g(0); if (fTo) o.frequency.exponentialRampToValueAtTime(fTo, t0 + a + d);
+      env(gg, t0, peak, a, d); o.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb); o.start(t0); o.stop(t0 + a + d + .05);
+    };
+    // wind + beam hum, cut hard at the end
+    { const s = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 420; bp.Q.value = .5;
+      const gg = g(.1); gg.gain.setValueAtTime(.1, cutT); gg.gain.linearRampToValueAtTime(0, cutT + .04);
+      s.connect(bp); bp.connect(gg); gg.connect(this.master); s.start(now); s.stop(endT); }
+    { const o = this.osc("sine", 880), o2 = this.osc("sine", 1320.5), gg = g(.01); gg.gain.setValueAtTime(.01, cutT); gg.gain.linearRampToValueAtTime(0, cutT + .04);
+      o.connect(gg); o2.connect(gg); gg.connect(this.verb); o.start(now); o2.start(now); o.stop(endT); o2.stop(endT); }
+    // battle drums in real time (about 150 bpm), from the charge to the cut
+    { const beat = 60 / 150, start = at(1.2);
+      for (let tt = start, i = 0; tt < cutT - .05; tt += beat / 2, i++) {
+        if (tt < now) continue;
+        const inSlow = SLOW.some(([a, b]) => tt >= at(a) && tt < at(b));
+        const v = inSlow ? .3 : 1;
+        if (i % 4 === 0 || i % 8 === 3) tone(tt, "sine", 130, .55 * v, .003, .22, false, 42);
+        if (i % 4 === 2) { noiseHit(tt, "bandpass", 1800, .8, .22 * v, .002, .14, true); tone(tt, "triangle", 190, .12 * v, .002, .1); }
+        if (i % 2 === 1) noiseHit(tt, "highpass", 7000, .7, .05 * v, .001, .04);
+        if (i % 16 === 14 || i % 16 === 15) tone(tt, "sine", 95 - (i % 16 - 14) * 15, .35 * v, .003, .25, true, 50);
+      }
+      // low string-like ostinato
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+      const og = g(0); og.gain.setValueAtTime(0, Math.max(now, start)); og.gain.linearRampToValueAtTime(.06, Math.max(now, start) + .5);
+      og.gain.setValueAtTime(.06, cutT); og.gain.linearRampToValueAtTime(0, cutT + .04); lp.connect(og); og.connect(this.master); og.connect(this.verb);
+      const notes = [55, 55, 65.4, 55, 58.3, 55, 49, 51.9];
+      for (const det of [-6, 6]) {
+        const o = this.osc("sawtooth", 55); o.detune.value = det;
+        for (let tt = start, i = 0; tt < cutT; tt += beat / 2, i++) o.frequency.setValueAtTime(notes[i % 8], Math.max(tt, now));
+        o.connect(lp); o.start(now); o.stop(endT);
+      } }
+    // roars
+    for (const [st, len] of [[.3, .7], [6.12, .6], [9.4, 1.0]]) {
+      if (!fromOk(st)) continue;
+      const tt = at(st), o = this.osc("sawtooth", 60), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 520;
+      const gg = g(0); gg.gain.setValueAtTime(0, tt); gg.gain.linearRampToValueAtTime(.28, tt + .08); gg.gain.setValueAtTime(.28, tt + len * .7); gg.gain.exponentialRampToValueAtTime(.001, tt + len + .3);
+      const trem = this.osc("sine", 13), tg = g(.12); trem.connect(tg); tg.connect(gg.gain);
+      o.frequency.setValueAtTime(70, tt); o.frequency.linearRampToValueAtTime(95, tt + len * .4); o.frequency.linearRampToValueAtTime(55, tt + len);
+      o.connect(lp); lp.connect(gg); gg.connect(this.master); gg.connect(this.verb); o.start(tt); trem.start(tt); o.stop(tt + len + .4); trem.stop(tt + len + .4);
+      noiseHit(tt, "bandpass", 500, 1.5, .2, .06, len, true);
+    }
+    // sword whooshes
+    for (const [st, v] of SWINGS) if (fromOk(st)) { const tt = at(st), d = Math.max(.15, realOf(st + .2) - realOf(st));
+      noiseHit(tt, "bandpass", 500, 1.2, .3 * v, d * .5, d * .6, false, 2600); }
+    // clangs
+    for (const [st, v] of CLANGS) if (fromOk(st)) { const tt = at(st);
+      noiseHit(tt, "bandpass", 3200, 1.5, .5 * v, .001, .2, true);
+      for (const [f, a] of [[1240, .07], [1873, .06], [2931, .045], [4210, .03], [620, .05]]) tone(tt, "sine", f * (.95 + rnd(st * 9) * .1), a * v, .001, 1.4, true); }
+    // fire wave: roar of flame rushing along the ground
+    if (from < 1.95) { const t0 = at(Math.max(from, .92)), t1 = at(1.95);
+      const s2 = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "lowpass"; bp.frequency.setValueAtTime(900, t0); bp.frequency.linearRampToValueAtTime(2500, at(1.3)); bp.frequency.linearRampToValueAtTime(600, t1);
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.35, t0 + .05); gg.gain.linearRampToValueAtTime(0, t1);
+      s2.connect(bp); bp.connect(gg); gg.connect(this.master); gg.connect(this.verb); s2.start(t0); s2.stop(t1 + .05);
+      for (let st = Math.max(from, 1.0); st < 1.9; st += .05) noiseHit(at(st), "highpass", 3000, .7, .05, .001, .03); }
+    // aerial strike lands on the block: plus a thump under the guard's feet
+    if (fromOk(1.97)) { const tt = at(1.97); tone(tt, "sine", 75, .7, .003, .6, false, 35); }
+    // the kick and the tumble
+    if (fromOk(3.5)) { const tt = at(3.5); tone(tt, "sine", 110, .6, .002, .2, false, 45); noiseHit(tt, "lowpass", 800, .7, .35, .002, .12);
+      for (const st of [3.95, 4.08, 4.22]) if (fromOk(st)) noiseHit(at(st), "bandpass", 900, 1, .15, .005, .12); }
+    // the leaping slam
+    if (fromOk(4.45)) noiseHit(at(4.45), "bandpass", 300, 1, .2, .05, .4, true, 900);
+    if (fromOk(5.35)) { const tt = at(5.35);
+      tone(tt, "sine", 80, 1, .003, 2.5, true, 26); noiseHit(tt, "lowpass", 1400, .7, .9, .002, 1.0, true, 200);
+      for (let i = 0; i < 14; i++) noiseHit(tt + .1 + rnd(i + 70) * 1.3, "bandpass", 1500 + rnd(i * 3 + 70) * 2500, 2, .06, .002, .05);
+      const s2 = this.src(this.noise, true), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1200;
+      const fg = g(0); fg.gain.setValueAtTime(0, tt); fg.gain.linearRampToValueAtTime(.12, tt + .2); fg.gain.setValueAtTime(.12, at(CUT) - .05); fg.gain.linearRampToValueAtTime(0, at(CUT));
+      s2.connect(lp); lp.connect(fg); fg.connect(this.master); s2.start(tt); s2.stop(at(CUT) + .05); }
+    // the slash across the guard's back
+    if (fromOk(6.05)) { const tt = at(6.05); tone(tt, "sine", 160, .4, .002, .15, false, 70); noiseHit(tt, "bandpass", 1200, 1, .3, .002, .2, true);
+      for (let i = 0; i < 8; i++) noiseHit(tt + .05 + i * .04, "highpass", 4000, .7, .04, .001, .03); }
+    // the great clash: boom, double ring, long shimmering tail
+    if (fromOk(7.7)) { const tt = at(7.7);
+      tone(tt, "sine", 60, 1, .003, 3.5, true, 24); noiseHit(tt, "lowpass", 2500, .7, .9, .002, 1.5, true, 150);
+      for (const [f, a] of [[1240, .1], [1873, .09], [2931, .07], [4210, .05], [620, .08], [987, .06], [1480, .05]]) tone(tt, "sine", f, a, .001, 3.5, true);
+      noiseHit(tt + .02, "highpass", 6000, .7, .2, .002, .6, true); }
+    // both fighters power up: cyan choir against a roar of fire
+    if (from < CUT) { const t0 = at(Math.max(from, 9.2)), cutT2 = at(CUT);
+      for (const [f, a] of [[220, .03], [277.2, .025], [329.6, .025], [440, .02], [554.4, .015], [659.3, .012]]) {
+        const o = this.osc("sine", f), og = g(0); og.gain.setValueAtTime(0, t0); og.gain.linearRampToValueAtTime(a, cutT2 - .05); og.gain.linearRampToValueAtTime(0, cutT2);
+        o.frequency.setValueAtTime(f, t0); o.frequency.linearRampToValueAtTime(f * 1.06, cutT2); o.connect(og); og.connect(this.verb); og.connect(this.master); o.start(t0); o.stop(cutT2 + .05); }
+      const o = this.osc("sawtooth", 45), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.setValueAtTime(200, t0); lp.frequency.exponentialRampToValueAtTime(2400, cutT2);
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.18, cutT2 - .05); gg.gain.linearRampToValueAtTime(0, cutT2);
+      o.frequency.setValueAtTime(45, t0); o.frequency.exponentialRampToValueAtTime(90, cutT2); o.connect(lp); lp.connect(gg); gg.connect(this.master); o.start(t0); o.stop(cutT2 + .05); }
+    // cut to black
+    if (fromOk(CUT - .01)) { const tt = at(CUT); tone(tt, "sine", 65, .9, .002, 3, true, 28); noiseHit(tt, "lowpass", 800, .7, .5, .002, 1.2, true); }
+  },
+};
+
+
+return { render, Sound, END, CUT, rate };
+})();
+
+// ================================================================= SCENE 3 of 3
+const SCENE3 = (() => {
+// ================================================================= FIGHT, PART 1
+// Choreography is written as keyframe tracks per fighter. Feet are not keyframed:
+// a small simulation plants and lifts them so they follow the body naturally.
+
+const CH = {
+  skin: hexL("#d9a77e"), cloak: hexL("#3a4a42"), cloakIn: hexL("#262d2a"), pants: hexL("#2e2b35"), boot: hexL("#1e1712"),
+  scarf: hexL("#a33d2b"), pack: hexL("#5a4330"), roll: hexL("#8a6a45"), belt: hexL("#3a2a1e"), metal: hexL("#2a2a2e"),
+  glass: hexL("#ffb760"), eye: hexL("#14110f"), steel: hexL("#9aa4ae"), leather: hexL("#4a3324"), gold: hexL("#b08a4a"),
+  glow: hexL("#7ff6ff"),
+};
+const ZC = {
+  skin: hexL("#6d8a58"), skinDark: hexL("#4f6640"), tunic: hexL("#3a2d3d"), rag: hexL("#2a2130"), pants: hexL("#2d3944"),
+  boot: hexL("#1c1917"), rust: hexL("#6e5a47"), rustDark: hexL("#4a3c30"), eye: hexL("#ff5a24"), mouth: hexL("#120c0c"),
+  blade: hexL("#56524d"), bladeEdge: hexL("#7a756e"), ember: hexL("#ff4a1a"),
+};
+const L1 = .36, L2 = .34, ANKLE = .09;
+function legIK(dy, dz) {
+  const d = Math.min(Math.hypot(dz, dy), L1 + L2 - 1e-3);
+  const a = Math.atan2(dz, -dy);
+  const alpha = Math.acos(Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2))));
+  return [a + alpha, knee];
+}
+
+// ---------------------------------------------------------------- choreography (duel part 3: the finale)
+const END = 14.4, CUT = 13.2;
+const WT = { // wanderer
+  x: [[0, -3.8], [.5, -3.8], [1.4, -.9, "i"], [2.2, 2.2, "o"], [3.7, 2.2], [4.3, 2.8], [4.9, 3.3], [5.35, 3.6], [7.05, 3.6], [7.4, 2.7, "o"],
+      [10.9, 2.7], [13, 1.0], [15, 1.0]],
+  z: [[0, 139.2], [1.4, 139.1], [2.2, 139.1], [10.9, 139.1], [13, 141.6], [15, 141.6]],
+  hop: [[0, 0], [15, 0]],
+  flip: [[0, 0], [15, 0]],
+  roll: [[0, 0], [15, 0]],
+  yaw: [[0, 88], [2.9, 88], [3.35, 268], [10.2, 268], [10.8, 345], [15, 345]],
+  drop: [[0, .12], [.5, .12], [1.3, .2], [1.45, .45], [2.15, .45], [2.5, .3], [3.3, .1], [4.3, .2], [4.9, .25], [5.35, .45], [5.5, .42],
+         [7.05, .42], [7.35, .05], [8.6, .1], [9.6, .06], [15, .06]],
+  bend: [[0, 5], [.5, 25], [1.3, 25], [1.45, -25], [1.6, -30], [2.15, -10], [2.5, 10], [3.4, 10], [4.3, 15], [4.9, 18], [5.35, 30], [5.6, 20],
+         [6.4, 5], [6.85, 10], [7.05, 25], [7.4, -12], [8.0, 0], [8.6, 10], [9.6, 4], [15, 4]],
+  twist: [[0, 0], [.5, 10], [1.4, 30], [1.6, -50, "l"], [2.2, -40], [2.6, 0], [4.25, 20], [4.3, -10], [4.85, 25], [4.9, -10], [5.35, -20],
+          [6.5, 0], [7.05, 30], [7.4, -35, "l"], [8.0, -20], [9.0, 0], [15, 0]],
+  headP: [[0, -2], [1.5, -10], [2.3, -5], [5.5, -25], [6.9, -30], [7.4, -5], [8.6, 0], [9.2, -8], [10.2, 0], [11, -12], [15, -14]],
+  rS: [[0, 100], [.5, 100], [1.0, 80], [1.4, 120], [1.6, 25, "l"], [2.3, 30], [3.3, 82], [4.2, 82], [4.3, 95], [4.8, 82], [4.9, 95], [5.3, 82],
+       [5.35, 60], [5.6, 70], [6.3, 150], [6.85, 150], [7.05, 25], [7.4, 205, "l"], [7.9, 185], [8.6, 120], [9.6, 20], [15, 20]],
+  rE: [[0, 40], [1.4, 20], [1.6, 10], [2.3, 22], [5.6, 22], [6.3, 30], [7.05, 20], [7.4, 5], [8.6, 20], [9.6, 15], [15, 15]],
+  rSide: [[0, 4], [1.4, 30], [1.6, 50], [2.3, 15], [3.3, 4], [6.3, 10], [7.05, 15], [7.4, -5], [9.6, 4], [15, 4]],
+  wrist: [[0, 85], [1.4, 85], [1.6, 100], [2.3, 70], [4.3, 40], [4.8, 70], [4.9, 40], [5.3, 70], [6.3, 10], [6.85, 10], [7.05, 90], [7.4, 95],
+          [8.6, 80], [9.6, 110], [15, 110]],
+  lS: [[0, 95], [.5, 95], [1.0, -20], [1.4, -30], [1.6, -40], [2.3, -10], [4.3, 20], [5.35, -30], [5.6, -20], [6.3, 140], [6.85, 140], [7.05, -20],
+       [7.4, -40], [8.6, -15], [15, -15]],
+  lE: [[0, 50], [1.0, 25], [6.3, 40], [7.05, 25], [15, 25]],
+  lSide: [[0, -15], [.5, -15], [1.0, 40], [1.6, 60], [2.3, 30], [5.35, 50], [6.3, -10], [6.85, -10], [7.05, 40], [7.4, 55], [8.6, 30], [15, 26]],
+  bladeEm: [[0, 17], [1.0, 10], [1.5, 14], [2.0, 5], [4.25, 5], [4.3, 10], [4.6, 5], [4.85, 5], [4.9, 10], [5.2, 4], [6.2, 4], [6.75, 8, "i"],
+            [6.85, 9], [7.4, 9], [8.0, 7], [9.6, 6], [15, 5]],
+};
+const ZT = { // guardian
+  x: [[0, 3.3], [.6, 3.3], [1.45, .4, "i"], [2.0, -1.6, "o"], [2.3, -1.8], [3.7, -1.8], [5.3, 1.0], [5.8, 1.0], [6.6, 1.9], [15, 1.9]],
+  z: [[0, 140.2], [1.45, 140.3], [2.3, 140.3], [15, 140.3]],
+  hop: [[0, 0], [15, 0]],
+  yaw: [[0, 268], [3.0, 268], [3.4, 88], [3.7, 88], [5.3, 808, "s"], [15, 808]],
+  drop: [[0, .05], [1.4, .12], [1.6, .2], [2.3, .15], [3.0, .05], [3.7, .1], [5.3, .1], [6.6, .05], [6.85, .25], [7.45, .25], [7.9, .3],
+         [8.5, .5], [15, .5]],
+  bend: [[0, -8], [.6, 25], [1.45, 30], [1.6, 45], [2.0, 30], [2.6, 15], [3.3, -25], [3.6, 10], [3.7, 20], [5.3, 20], [5.8, 10], [6.5, -20],
+         [6.85, 45], [7.3, 40], [7.45, -20], [7.9, 5], [8.5, 30], [15, 30]],
+  twist: [[0, 0], [15, 0]],
+  headP: [[0, -15], [1.45, 0], [2.0, 10], [2.8, 15], [3.3, -40], [3.6, 0], [6.5, -20], [6.85, 10], [7.45, -30], [7.9, -10], [8.5, 25], [15, 25]],
+  rS: [[0, 185], [.6, 185], [1.3, 195], [1.6, 35, "l"], [2.3, 40], [3.3, 70], [3.7, 85], [5.3, 85], [5.8, 80], [6.6, 200], [6.85, 40, "l"],
+       [7.45, 50], [7.9, 25], [8.5, 10], [15, 10]],
+  rE: [[0, 10], [1.6, 10], [3.7, 10], [5.3, 10], [6.6, 15], [6.85, 10], [7.9, 30], [15, 30]],
+  rSide: [[0, 9], [3.7, 85], [5.3, 85], [5.8, 15], [6.6, 9], [7.9, 15], [15, 15]],
+  wrist: [[0, 0], [1.6, 90], [2.3, 70], [3.7, 90], [5.3, 90], [5.8, 30], [6.6, 20], [6.85, 90], [7.45, 60], [15, 60]],
+  lS: [[0, 170], [.6, 170], [1.3, 190], [1.6, 30, "l"], [2.3, 25], [3.3, 70], [3.6, 20], [3.7, 10], [5.3, 10], [5.8, 30], [6.6, 195], [6.85, 40, "l"],
+       [7.45, 45], [7.9, 15], [8.5, 5], [15, 5]],
+  lE: [[0, 20], [6.6, 20], [7.9, 30], [15, 30]],
+  lSide: [[0, 0], [3.3, 60], [3.6, 0], [3.7, 70], [5.3, 70], [5.8, 0], [15, 0]],
+  eyes: [[0, 14], [2.0, 8], [3.25, 16], [3.6, 12], [7.45, 12], [8.2, 0], [15, 0]],
+  power: [[0, 1.3], [2.0, .8], [3.25, 1.8], [5.3, 1.6], [6.85, 1.6], [6.86, 0], [15, 0]],
+  kick: [[0, 0], [15, 0]],
+};
+const RIGID = { w: [[1.42, 2.22], [7.0, 7.45]], z: [[3.68, 5.32], [7.45, 99]] };
+const STANCE = { w: { L: [.15, .2], R: [-.15, -.2] }, z: { L: [.18, .15], R: [-.18, -.15] } };
+const SLOW = [[1.38, 2.0, .22], [2.0, 2.6, .5], [6.78, 7.3, .2], [7.3, 7.9, .3]];
+function rate(t) { for (const [a, b, r] of SLOW) if (t >= a && t < b) return r; return 1; }
+const REAL = []; { let r = 0; for (let i = 0; i <= END * 1000; i++) { REAL.push(r); r += .001 / rate(i / 1000); } }
+function realOf(st) { const i = Math.max(0, Math.min(REAL.length - 1, Math.round(st * 1000))); return REAL[i]; }
+// left over from parts 1 and 2
+const OLD_SMASH = [.789, .02, 137.986];
+const OLD_CRACKS = [[.41, 1.4], [.75, 1.19], [1.8, 1.58], [2.41, 1.54], [3.18, .73], [3.77, 1.41], [4.68, 1.54], [5.35, .62], [6.0, .75]];
+const OLD_SLAM = [1.370, .02, 139.375];
+const OLD_SLAM_CRACKS = [[.029, .793], [.756, 1.212], [1.056, .812], [1.731, 2.106], [2.576, .955], [2.717, 1.824], [3.177, .92], [3.887, 1.87],
+  [4.402, .928], [5.152, 1.8], [5.501, 1.221], [6.12, 2.294]];
+const PAULDRON_REST = new Float32Array([-.5768, .7931, -.1956, 0, -.7511, -.6091, -.2547, 0, -.3211, 0, .947, 0, 2.3058, .08, 142.5919, 1]);
+const T_SHATTER = 6.85, T_FINAL = 7.4, T_DISSOLVE = 8.6;
+
+// ---------------------------------------------------------------- foot-planting simulation
+function rootOf(TR, t) { return { x: K(TR.x, t), z: K(TR.z, t), yaw: K(TR.yaw, t) * D }; }
+function homeOf(who, TR, side, t) {
+  const r = rootOf(TR, t), [lat, fwd] = STANCE[who][side], c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+  return [r.x + c * lat + s * fwd, r.z - s * lat + c * fwd];
+}
+function simulateFeet(who, TR) {
+  const DT = 1 / 240, N = Math.ceil((END + 1) / DT), rig = RIGID[who];
+  const out = { L: new Float32Array(N * 4), R: new Float32Array(N * 4), DT };
+  const st = {};
+  for (const side of ["L", "R"]) { const h = homeOf(who, TR, side, -.5); st[side] = { pos: h, step: null }; }
+  const isRigid = t => rig.some(([a, b]) => t >= a && t < b);
+  for (let i = 0; i < N; i++) {
+    const t = i * DT - .5 + .5; // sample from t = 0
+    const rigid = isRigid(t);
+    const r0 = rootOf(TR, t), r1 = rootOf(TR, t + .05), spd = Math.hypot(r1.x - r0.x, r1.z - r0.z) / .05;
+    for (const side of ["L", "R"]) {
+      const f = st[side], other = st[side === "L" ? "R" : "L"];
+      const home = homeOf(who, TR, side, t);
+      if (rigid) { f.pos = home; f.step = null; }
+      else if (f.step) {
+        if (t >= f.step.t1) { f.pos = f.step.to; f.step = null; }
+      } else if (!other.step && Math.hypot(home[0] - f.pos[0], home[1] - f.pos[1]) > .3) {
+        const dur = Math.max(.13, .3 - spd * .028);
+        const ahead = homeOf(who, TR, side, t + dur * .9);
+        f.step = { t0: t, t1: t + dur, from: f.pos, to: ahead, h: Math.min(.22, .08 + spd * .025) };
+      }
+      let x = f.pos[0], z = f.pos[1], y = 0, p = 0;
+      if (f.step) {
+        const q = (t - f.step.t0) / (f.step.t1 - f.step.t0), e = q * q * (3 - 2 * q);
+        x = lerp(f.step.from[0], f.step.to[0], e); z = lerp(f.step.from[1], f.step.to[1], e);
+        y = Math.sin(Math.PI * q) * f.step.h; p = -Math.sin(Math.PI * q) * .4;
+      }
+      out[side].set([x, y, z, p], i * 4);
+    }
+  }
+  return out;
+}
+function footAt(sim, side, t) {
+  const f = Math.max(0, t) / sim.DT, i = Math.min(Math.floor(f), sim.L.length / 4 - 2), k = f - i, a = sim[side];
+  return [0, 1, 2, 3].map(j => lerp(a[i * 4 + j], a[(i + 1) * 4 + j], k));
+}
+const SIM = { w: simulateFeet("w", WT), z: simulateFeet("z", ZT) };
+
+// ---------------------------------------------------------------- shared rig
+// pose -> list of boxes; returns key points. Arms: s = forward swing, e = elbow, side = outward; wrist turns the sword.
+function rigLegs(root, rootPos, yaw, sc, hipH, sim, t, part, col, air = 0, kick = 0) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (const [side, hx] of [["L", .13], ["R", -.13]]) {
+    const [fx, fy, fz, fp] = footAt(sim, side, t);
+    const wx = (fx - rootPos[0]) / sc, wz = (fz - rootPos[2]) / sc;
+    const lx = c * wx - s * wz, lz = s * wx + c * wz;
+    let dx = lx - hx, dy = (fy + ANKLE) / sc - hipH - rootPos[1] / sc, dz = lz;
+    if (side === "R" && kick > 0) { dx = lerp(dx, 0, kick); dy = lerp(dy, -.25, kick); dz = lerp(dz, .62, kick); }
+    // in the air the legs tuck up instead of reaching for the ground
+    if (air > 0) { dx = lerp(dx, 0, air); dy = lerp(dy, -.38, air); dz = lerp(dz, side === "L" ? .25 : -.05, air); }
+    const sideA = Math.atan2(dx, -dy), dyy = -Math.hypot(dx, dy);
+    const [thigh, knee] = legIK(dyy, dz);
+    const Lg = M(root, T(hx, hipH, 0), RZ(sideA), RX(-thigh));
+    part(Lg, 0, -L1 / 2, 0, .2, L1 + .04, .22, col.pants);
+    const Sh = M(Lg, T(0, -L1, 0), RX(knee));
+    part(Sh, 0, -L2 / 2, 0, .18, L2, .2, col.pants);
+    part(Sh, 0, -L2 * .45, 0, .21, .16, .23, col.boot);
+    if (air > .5 || (side === "R" && kick > .3)) part(M(Sh, T(0, -L2, 0), RX(-knee + thigh * 0)), 0, -.045, .06, .2, .1, .32, col.boot);
+    else part(M(T(fx, fy + ANKLE * sc, fz), RY(yaw), S(sc, sc, sc), RX(fp)), 0, -.045, .06, .2, .1, .32, col.boot);
+  }
+}
+function wandererPose(t, list) {
+  const add = (m, col, opt = {}) => list && list.push({ m, col, em: opt.em || 0, cast: opt.cast !== false });
+  const part = (base, x, y, zz, sx, sy, sz, col, opt) => add(M(base, T(x, y, zz), S(sx, sy, sz)), col, opt);
+  const k = n => K(WT[n], t);
+  const pos = [k("x"), k("hop"), k("z")], yaw = k("yaw") * D;
+  const breath = Math.sin(t * 2.4);
+  const hipH = .72 - k("drop");
+  const flip = k("flip") * D, roll = k("roll") * D;
+  const spinning = Math.abs(Math.sin(flip / 2)) + Math.abs(Math.sin(roll / 2));
+  const air = Math.min(1, Math.max(seg(pos[1], .08, .3), spinning * 3));
+  const root = M(T(pos[0], pos[1], pos[2]), RY(yaw), T(0, hipH, 0), RX(flip), RZ(roll), T(0, -hipH, 0));
+  rigLegs(root, pos, yaw, 1, hipH, SIM.w, t, part, CH, air);
+  const torso = M(root, T(0, hipH, 0), RX(k("bend") * D), RY(k("twist") * D), T(0, breath * .006, 0));
+  part(torso, 0, .08, 0, .38, .16, .24, CH.belt);
+  part(torso, 0, .4, 0, .46, .52, .27, CH.cloak);
+  part(torso, 0, .4, .142, .2, .5, .02, CH.cloakIn);
+  part(torso, 0, .7, .02, .42, .1, .3, CH.scarf);
+  part(torso, 0, .42, -.22, .36, .42, .18, CH.pack);
+  part(torso, 0, .7, -.22, .5, .14, .14, CH.roll);
+  let cape = M(torso, T(0, .66, -.16));
+  const vz = K(WT.z, t + .03) - K(WT.z, t - .03), vx = K(WT.x, t + .03) - K(WT.x, t - .03);
+  const motion = Math.min(1, Math.hypot(vz, vx) * 8);
+  for (let i = 0; i < 3; i++) {
+    cape = M(cape, RX((8 + motion * 30 + Math.sin(t * 2.6 + i * 1.3) * (4 + i * 2)) * D));
+    part(cape, 0, -.11, -.02, .5 + i * .03, .24, .03, CH.cloak);
+    cape = M(cape, T(0, -.22, 0));
+  }
+  part(M(torso, T(-.05, .42, -.33), RZ(38 * D)), 0, -.12, 0, .11, .95, .07, CH.leather); // empty sheath
+  const head = M(torso, T(0, .72, .02), RY(-k("twist") * .6 * D), RX(k("headP") * D));
+  part(head, 0, .2, 0, .4, .4, .4, CH.skin);
+  part(head, .09, .2, .201, .07, .06, .01, CH.eye);
+  part(head, -.09, .2, .201, .07, .06, .01, CH.eye);
+  part(head, .0, .1, .201, .1, .025, .01, CH.eye);
+  part(head, 0, .22, -.04, .46, .42, .44, CH.cloak);
+  part(head, 0, .43, -.03, .44, .08, .42, CH.cloak);
+  part(head, 0, .14, -.24, .4, .3, .1, CH.cloak);
+  const armR = M(torso, T(-.29, .6, 0), RZ(-k("rSide") * D), RX(-(k("rS") + breath * 1.5) * D));
+  part(armR, 0, -.15, 0, .16, .32, .17, CH.cloak);
+  const foreR = M(armR, T(0, -.3, 0), RX(-k("rE") * D));
+  part(foreR, 0, -.13, 0, .15, .28, .16, CH.cloak);
+  part(foreR, 0, -.3, .01, .14, .1, .14, CH.skin);
+  const blade = M(foreR, T(0, -.31, 0), RX(k("wrist") * D));
+  const em = k("bladeEm");
+  part(blade, 0, 0, -.02, .06, .06, .24, CH.leather);
+  part(blade, 0, 0, -.16, .08, .08, .07, CH.gold);
+  part(blade, 0, 0, .12, .07, .3, .07, CH.metal);
+  part(blade, 0, 0, .66, .045, .11, 1.0, CH.steel, { em: em * .08 });
+  part(blade, 0, 0, .64, .05, .03, .9, CH.glow, { em, cast: false });
+  const armL = M(torso, T(.29, .6, 0), RZ(k("lSide") * D), RX(-k("lS") * D));
+  part(armL, 0, -.15, 0, .16, .32, .17, CH.cloak);
+  const foreL = M(armL, T(0, -.3, 0), RX(-k("lE") * D));
+  part(foreL, 0, -.13, 0, .15, .28, .16, CH.cloak);
+  part(foreL, 0, -.3, .01, .14, .1, .14, CH.skin);
+  return { pos, head: xform(head, [0, .2, 0]), blade, tip: xform(blade, [0, 0, 1.15]), mid: xform(blade, [0, 0, .6]), em };
+}
+function greatsword(F, part, glow) {
+  part(F, 0, 0, -.06, .075, .075, .34, ZC.rustDark);
+  part(F, 0, 0, -.25, .12, .12, .1, ZC.rust);
+  part(F, 0, 0, .14, .46, .11, .11, ZC.rust);
+  part(F, 0, 0, .95, .075, .26, 1.5, ZC.blade, { em: glow * .03 });
+  part(F, 0, .1, .95, .08, .05, 1.46, ZC.bladeEdge);
+  part(F, 0, 0, 1.75, .07, .15, .14, ZC.blade);
+  part(F, 0, -.04, .8, .085, .03, 1.1, ZC.ember, { em: glow, cast: false });
+  for (let i = 0; i < 4; i++) part(F, 0, -.13, .45 + i * .33, .08, .06, .08, ZC.rustDark);
+}
+const ZS = 1.14;
+let PAUL = null; // pauldron flight, filled after the first evaluation
+function guardianPose(t, list) {
+  const add = (m, col, opt = {}) => list && list.push({ m, col, em: opt.em || 0, cast: opt.cast !== false });
+  const part = (base, x, y, zz, sx, sy, sz, col, opt) => add(M(base, T(x, y, zz), S(sx, sy, sz)), col, opt);
+  const k = n => K(ZT[n], t);
+  const pos = [k("x"), k("hop"), k("z")], yaw = k("yaw") * D;
+  const eyes = k("eyes") * (1 + Math.sin(t * 31) * .08 + Math.sin(t * 13) * .06), power = k("power");
+  const breath = Math.sin(t * 1.3);
+  const root = M(T(pos[0], pos[1], pos[2]), RY(yaw), S(ZS, ZS, ZS));
+  const hipH = .7 - k("drop");
+  rigLegs(root, pos, yaw, ZS, hipH, SIM.z, t, part, ZC, seg(pos[1], .1, .4), k("kick"));
+  const torso = M(root, T(0, hipH, 0), RX(k("bend") * D), RY(k("twist") * D), T(0, breath * .008, 0));
+  part(torso, 0, .08, 0, .42, .16, .26, ZC.rustDark);
+  part(torso, 0, .4, 0, .5, .54, .29, ZC.tunic);
+  part(torso, .1, .3, .148, .16, .2, .01, ZC.skin);
+  part(torso, -.12, .52, .148, .1, .12, .01, ZC.skinDark);
+  for (let i = 0; i < 5; i++) {
+    const r = M(torso, T(-.2 + i * .1, -.02, .12), RX(-(8 + Math.sin(t * 2.3 + i * 1.7) * 9) * D));
+    part(r, 0, -.12, 0, .09, .24 - (i % 2) * .08, .02, ZC.rag);
+  }
+  const paulM = M(torso, T(.31, .64, 0));
+  part(torso, .29, .62, 0, .14, .12, .3, ZC.skinDark); // bare wound where the armour was
+  part(torso, -.05, .45, -.148, .36, .06, .01, ZC.ember, { em: 1.2, cast: false }); // old slash across the back
+  if (t > 1.55) part(torso, 0, .3, .148, .44, .05, .01, ZC.ember, { em: 3 + 3 * Math.max(0, 1 - (t - 1.55) / 1.5), cast: false }); // the passing cut
+  if (t > T_FINAL) { // light breaking through him after the final blow
+    const g = seg(t, T_FINAL, T_FINAL + .8);
+    for (const [x, y, w2, h2, r] of [[0, .45, .5, .04, .7], [.05, .25, .04, .45, 0], [-.12, .55, .3, .03, -.5], [.1, .62, .03, .3, .3]])
+      add(M(torso, T(x, y, .15), RZ(r), S(w2 * g + .001, h2 * g + .001, .012)), CH.glow, { em: 9 * g, cast: false });
+  }
+  const head = M(torso, T(0, .74, .03), RX(k("headP") * D));
+  part(head, 0, .21, 0, .44, .44, .44, ZC.skin);
+  part(head, -.12, .32, .05, .2, .14, .35, ZC.skinDark);
+  part(head, 0, .44, -.05, .4, .06, .3, ZC.rag);
+  part(head, .1, .24, .221, .1, .07, .01, ZC.mouth);
+  part(head, -.1, .24, .221, .1, .07, .01, ZC.mouth);
+  part(head, .1, .24, .224, .06, .04, .01, ZC.eye, { em: eyes, cast: false });
+  part(head, -.1, .24, .224, .06, .04, .01, ZC.eye, { em: eyes, cast: false });
+  const roar = Math.max(seg(t, .25, .45) - seg(t, 1.0, 1.2), seg(t, 7.62, 7.72) - seg(t, 7.9, 8.0));
+  part(head, 0, .08 - roar * .03, .221, .2, .06 + roar * .1, .01, ZC.mouth);
+  const armR = M(torso, T(-.33, .62, 0), RZ(-k("rSide") * D), RX(-(k("rS") + breath * 2) * D));
+  part(armR, 0, -.15, 0, .17, .32, .18, ZC.skin);
+  const foreR = M(armR, T(0, -.3, 0), RX(-k("rE") * D));
+  part(foreR, 0, -.14, 0, .16, .3, .17, ZC.skin);
+  part(foreR, 0, -.31, .01, .15, .1, .15, ZC.skinDark);
+  const armL = M(torso, T(.33, .62, 0), RZ(k("lSide") * D), RX(-(k("lS") - breath * 2) * D));
+  part(armL, 0, -.15, 0, .17, .32, .18, ZC.tunic);
+  const foreL = M(armL, T(0, -.3, 0), RX(-k("lE") * D));
+  part(foreL, 0, -.14, 0, .16, .3, .17, ZC.skin);
+  part(foreL, 0, -.31, .01, .15, .1, .15, ZC.skinDark);
+  const blade = M(foreR, T(0, -.33, 0), RX(k("wrist") * D));
+  const glow = eyes * .25 + power * 12;
+  if (t < T_SHATTER) greatsword(blade, part, glow);
+  else { part(blade, 0, 0, -.06, .075, .075, .34, ZC.rustDark); part(blade, 0, 0, -.25, .12, .12, .1, ZC.rust);
+         part(blade, 0, 0, .14, .46, .11, .11, ZC.rust); part(blade, .0, 0, .32, .075, .24, .28, ZC.blade); }
+  if (t > T_FINAL) { const hp = M(head, T(0, .24, .23)); for (const x of [-.1, .1]) part(hp, x, 0, 0, .065, .045, .01, CH.glow, { em: 6 * seg(t, T_FINAL, T_FINAL + 1), cast: false }); }
+  return { pos, head: xform(head, [0, .22, 0]), eyes: xform(head, [0, .24, .25]), blade, tip: xform(blade, [0, 0, 1.8]),
+    mid: xform(blade, [0, 0, .9]), paulM, glow, power };
+}
+// ---------------------------------------------------------------- impact events (positions sampled from the poses)
+const BURSTS = [];
+function burst(t, p, n, o) { BURSTS.push({ t, p, n, spd: 2, life: .6, size: .06, grav: 9, col: hexL("#8d8478"), add: false, seed: BURSTS.length * 37 + 3, up: 1, ...o }); }
+const clashAt = t => { const a = wandererPose(t, null), b = guardianPose(t, null); return [(a.mid[0] + b.mid[0]) / 2, (a.mid[1] + b.mid[1]) / 2, (a.mid[2] + b.mid[2]) / 2]; };
+const spark = (t, p, n, c, sp = 5, life = .5) => { burst(t, p, n, { spd: sp, life, size: .025, grav: 5, col: hexL(c), add: true }); burst(t, p, Math.round(n / 2), { spd: sp * .6, life: life * 1.4, size: .022, grav: 4, col: hexL("#ff7a2a"), add: true }); };
+// the passing cut, the spin attack blocks, the knock-down, the execution blow, the final strike
+{ const z = guardianPose(1.55, null); burst(1.55, [z.pos[0], 1.3, z.pos[2]], 40, { spd: 3.5, life: .9, size: .03, grav: 3, col: hexL("#ff6a1a"), add: true }); }
+for (let t = 1.45; t < 2.2; t += .05) { const p = wandererPose(t, null).pos; burst(t, [p[0] - .3, .03, p[2]], 4, { spd: 1.4, life: .7, size: .07, grav: 2 }); }
+const SMASHMISS = (() => { const p = guardianPose(1.62, null).tip; return [p[0], .02, p[2]]; })();
+burst(1.62, SMASHMISS, 26, { spd: 3, life: 1.1, size: .1, grav: 10, col: hexL("#3c3e45") });
+burst(1.62, SMASHMISS, 26, { spd: 4.5, life: .6, size: .04, grav: 4, col: hexL("#ff6a1a"), add: true });
+for (const t of [4.3, 4.9]) spark(t, clashAt(t), 26, "#ffd27a", 5, .5);
+spark(5.35, clashAt(5.35), 30, "#ffd27a", 5.5, .6);
+for (let t = 5.35; t < 5.6; t += .06) { const p = wandererPose(t, null).pos; burst(t, [p[0], .03, p[2]], 3, { spd: 1.3, life: .6, size: .07, grav: 2 }); }
+const SHATTER = clashAt(T_SHATTER);
+spark(T_SHATTER, SHATTER, 50, "#ffffff", 7, .9);
+const FRAGS = (() => { const b = guardianPose(T_SHATTER - .001, null).blade, out = [];
+  for (let i = 0; i < 9; i++) { const zz = .5 + i * .16, p = xform(b, [0, 0, zz]);
+    out.push({ p, v: [(rnd(i * 3.1) - .5) * 6, 1.5 + rnd(i * 5.7) * 4, (rnd(i * 7.3) - .5) * 6], spin: [rnd(i) * 12 - 6, rnd(i * 2) * 12 - 6], s: [.075, .22 + rnd(i * 9) * .08, .12 + rnd(i * 4) * .1] }); }
+  return out; })();
+const FINAL = (() => { const z = guardianPose(T_FINAL, null); return [z.pos[0], 1.2, z.pos[2]]; })();
+spark(T_FINAL, FINAL, 60, "#bff9ff", 6, 1.0);
+const CRACKS = []; // none new
+const SHAKES = [[1.55, .1], [1.62, .12], [3.3, .05], [4.3, .06], [4.9, .06], [5.35, .1], [T_SHATTER, .3], [T_FINAL, .25]];
+const FLASHES = [[1.55, .12], [T_SHATTER, .3], [T_FINAL, .35]];
+// the guardian, frozen at the moment the light takes him, breaks apart into blocks of light
+const DISSOLVE = (() => { const list = []; guardianPose(T_DISSOLVE, list); return list.map((p, i) => ({ ...p, seed: i, c: [p.m[12], p.m[13], p.m[14]] })); })();
+// dynamic buffer for blade trails
+const trailVao = gl.createVertexArray(); gl.bindVertexArray(trailVao);
+const trailBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, trailBuf);
+for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12); }
+gl.bindVertexArray(null);
+
+// ---------------------------------------------------------------- shots
+const LIGHT = norm([-.38, .42, .82]);
+const LIGHT_COL = hexL("#9fb6ff").map(c => c * 1.25);
+const FOG_COL = hexL("#40566a").map(c => c * .55);
+const DOOR_LIGHT = [0, 3.2, 150.5];
+const LANTERN = [.45, .22, 136.55];
+function camAt(t, w, z) {
+  const wp = w.pos, zp = z.pos;
+  if (t < 1.35) { const p = seg(t, 0, 1.35); return { eye: [-.3, 1.15, 133.7 + .5 * p], target: [-.2, 1.5, 141], fov: 46, focus: 7, dof: .2 }; }
+  if (t < 2.35) { const p = seg(t, 1.35, 2.35); return { eye: [-.4 + .8 * p, .42, 135.9], target: [.2 * p, .95, 139.7], fov: 52, focus: 3.9, dof: .3 }; }
+  if (t < 3.6) { const p = seg(t, 2.35, 3.6); return { eye: [.2, 1.35, 134.6 + .5 * p], target: [.2, 1.25, 139.8], fov: 44, focus: 5.4, dof: .25 }; }
+  if (t < 5.6) { const p = seg(t, 3.6, 5.6); return { eye: [5.8 + .3 * p, 1.6, 136.6], target: [1.6 + .8 * p, 1.15, 139.8], fov: 46, focus: 4.8, dof: .3 }; }
+  if (t < 6.95) { const p = seg(t, 5.6, 6.95); return { eye: [6.4 - .4 * p, 1.0, 134.9 + .3 * p], target: [2.3, 2.0 + .4 * p, 140.2], fov: 50, focus: 5.5, dof: .2 }; }
+  if (t < 7.9) { const p = seg(t, 6.95, 7.9); return { eye: [2.5, 1.25, 135.0 + .3 * p], target: [2.4, 1.3, 139.8], fov: 48, focus: 4.8, dof: .2 }; }
+  if (t < 10.0) { const p = ease(seg(t, 7.9, 10.0));
+    return { eye: [-.4 - .3 * p, 1.2 + .5 * p, 136.0 - .5 * p], target: [2.1, 1.2 + .9 * p, 140.2], fov: 46, focus: 4.9, dof: .2 }; }
+  const p = seg(t, 10.0, CUT);
+  return { eye: [3.1 - .6 * p, 1.7, 134.2 + 1.4 * ease(p)], target: [.4, 3.0 + 1.2 * p, 152], fov: 46, focus: 8, dof: .15 };
+}
+function shakeAt(t) {
+  let a = 0; for (const [t0, amp] of SHAKES) { const dt = t - t0; if (dt >= 0 && dt < .7) a += amp * Math.exp(-dt * 6); }
+  if (t > 3.25 && t < 3.6) a += .03;
+  if (t > 6.3 && t < 6.85) a += .03 * seg(t, 6.3, 6.85);
+  return [Math.sin(t * 91) * a, Math.sin(t * 77 + 1) * a * .7, Math.sin(t * 63) * a * .4];
+}
+function flashAt(t) { let f = 0; for (const [t0, a] of FLASHES) { const dt = t - t0; if (dt >= 0 && dt < .3) f = Math.max(f, a * (1 - dt / .3)); } return f; }
+
+// ---------------------------------------------------------------- render
+function useScene(VP, LVP, t, s, cam) {
+  const u = sceneP.u; gl.useProgram(sceneP.p);
+  gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uLightVP, false, LVP);
+  gl.uniform1f(u.uTime, t + 30);
+  gl.uniform3fv(u.uCam, cam); gl.uniform3fv(u.uLightDir, LIGHT); gl.uniform3fv(u.uLightCol, LIGHT_COL);
+  gl.uniform3fv(u.uFogCol, FOG_COL); gl.uniform3fv(u.uCorePos, CORE);
+  gl.uniform1f(u.uFogDens, .0085); gl.uniform1f(u.uFogFall, .022); gl.uniform1f(u.uCoreGlow, 1);
+  gl.uniform3fv(u.uAmbTop, [.05, .075, .13]); gl.uniform3fv(u.uAmbBot, [.02, .022, .03]);
+  gl.uniform3fv(u.uPointPos, LANTERN); gl.uniform3fv(u.uPointCol, [2.4 * s.flicker, 1.25 * s.flicker, .45 * s.flicker]);
+  const dl = s.door * (1 + .8 * seg(t, 6.0, 6.7) - .8 * seg(t, 7.6, 9.0) + 1.2 * seg(t, 10.2, 11.5)); gl.uniform3fv(u.uPoint2Pos, DOOR_LIGHT); gl.uniform3fv(u.uPoint2Col, [.35 * dl, 1.5 * dl, 1.8 * dl]);
+  gl.uniform3fv(u.uPoint3Pos, s.wBlade); gl.uniform3fv(u.uPoint3Col, [.25 * s.wL, 1.1 * s.wL, 1.3 * s.wL]);
+  gl.uniform3fv(u.uPoint4Pos, s.zBlade); gl.uniform3fv(u.uPoint4Col, [1.6 * s.zL, .45 * s.zL, .15 * s.zL]);
+  gl.uniform1f(u.uRune, 9999); gl.uniform1f(u.uShadowOn, 1); gl.uniform1f(u.uRuneMul, s.runeMul);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.uniform1i(u.uShadow, 0);
+}
+function drawObj(mesh, m, tint, em, alpha = 1, fogMul = 1) {
+  const u = sceneP.u;
+  gl.uniformMatrix4fv(u.uM, false, m); gl.uniform3fv(u.uTint, tint);
+  gl.uniform1f(u.uEm, em); gl.uniform1f(u.uAlpha, alpha); gl.uniform1f(u.uFogMul, fogMul);
+  gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+function fsq(prog, fbo, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, w, h); gl.useProgram(prog.p); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+function bindTex(prog, name, unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(prog.u[name], unit); }
+
+function render(t) {
+  setupTargets();
+  const parts = [];
+  const w = wandererPose(t, parts), nW = parts.length, z = guardianPose(t, parts);
+  for (let i = nW; i < parts.length; i++) parts[i].zb = true;
+  const cam0 = camAt(t, w, z), sh = shakeAt(t);
+  const cam = { ...cam0, eye: [cam0.eye[0] + sh[0], cam0.eye[1] + sh[1], cam0.eye[2] + sh[2]] };
+  const s = {
+    flicker: 1 + Math.sin(t * 23) * .05 + Math.sin(t * 37 + 1) * .04, door: 1 + Math.sin(t * 5.3) * .1 + Math.sin(t * 11.7) * .06,
+    wBlade: w.mid, wL: Math.min(w.em, 6) / 6, zBlade: z.mid, zL: z.glow / 3, runeMul: .17 + .25 * (seg(t, 6.0, 6.7) - seg(t, 7.6, 9.0)) + .12 * seg(t, 10.2, 11.5),
+  };
+  const aspect = W / Hh;
+  const VP = mul(perspective(cam.fov * D, aspect, .1, 1500), lookAt(cam.eye, cam.target, [0, 1, 0]));
+  const lc = [0, 0, 139];
+  const LVP = mul(ortho(-18, 18, -18, 18, 1, 160), lookAt([lc[0] + LIGHT[0] * 80, LIGHT[1] * 80, lc[2] + LIGHT[2] * 80], lc, [0, 1, 0]));
+  const ringM = rings.map(r => M(T(0, r.y, CZ), RX(r.tilt), RY(r.dir * (t + 35) * .05 + r.y)));
+  const crownM = M(T(0, CROWN_Y + Math.sin(t * .8) * .4, CZ), RY(t * .02));
+  const coreM = M(T(...CORE), RY(t * .7), RX(t * .45), S(6, 6, 6));
+  // props: lantern left on the ground, the knocked-off pauldron
+  const lanM = T(LANTERN[0], .335, LANTERN[2]);
+  const prop = (base, x, y, zz, sx, sy, sz, col, em = 0) => parts.push({ m: M(base, T(x, y, zz), S(sx, sy, sz)), col, em, cast: em === 0 });
+  prop(lanM, 0, -.05, 0, .03, .1, .03, CH.metal); prop(lanM, 0, -.12, 0, .16, .03, .16, CH.metal);
+  prop(lanM, 0, -.22, 0, .12, .17, .12, CH.glass, 2.6); prop(lanM, 0, -.32, 0, .17, .03, .17, CH.metal);
+  { const pm = PAULDRON_REST; prop(pm, 0, .04, 0, .26, .12, .34, ZC.rust); prop(pm, .02, -.04, 0, .22, .1, .32, ZC.rustDark); }
+  const crackSet = (c0, list, g, glow) => {
+    for (const [a, len] of list) parts.push({ m: M(T(c0[0], .012, c0[2]), RY(a), T(0, 0, len * g / 2), S(.06, .02, len * g)), col: hexL("#0a0a0c"), em: 0, cast: false });
+    if (glow > 0) parts.push({ m: M(T(c0[0], .015, c0[2]), S(.6, .02, .6)), col: ZC.ember, em: glow, cast: false });
+  };
+  crackSet(OLD_SMASH, OLD_CRACKS, 1, 0);
+  crackSet(OLD_SLAM, OLD_SLAM_CRACKS, 1, .4);
+  for (let zz = 140.4; zz > 134.2; zz -= .5) parts.push({ m: M(T(.1 + Math.sin(zz * 3) * .1, .011, zz), S(2.2, .02, .5)), col: hexL("#0d0b0a"), em: 0, cast: false });
+  // the guardian: alive until the dissolve, then his blocks drift apart and burn away into light
+  if (t >= T_DISSOLVE) {
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].zb) parts.splice(i, 1);
+    const g = t - T_DISSOLVE;
+    for (const d of DISSOLVE) {
+      const delay = rnd(d.seed * 1.7) * .9 + (1.9 - d.c[1]) * .25, q = Math.max(0, g - delay);
+      if (q > 1.4) continue;
+      const off = [(rnd(d.seed * 3.3) - .5) * q * 1.2, q * q * 1.6 + q * .5, (rnd(d.seed * 5.9) - .5) * q * 1.2];
+      const k = Math.max(.001, 1 - q / 1.4), rot = q * (rnd(d.seed) * 6 - 3);
+      const m = M(T(d.c[0] + off[0], d.c[1] + off[1], d.c[2] + off[2]), RY(rot), RX(rot * .7), S(k, k, k), T(-d.c[0], -d.c[1], -d.c[2]), d.m);
+      parts.push({ m, col: q > 0 ? lerp3(d.col, CH.glow, Math.min(1, q * 2)) : d.col, em: d.em + q * 10, cast: q === 0 });
+    }
+  }
+  // shards of the shattered greatsword
+  if (t >= T_SHATTER) for (const f of FRAGS) {
+    const dt = t - T_SHATTER, tl = (f.v[1] + Math.sqrt(f.v[1] ** 2 + 2 * 9.8 * Math.max(f.p[1] - .06, 0))) / 9.8, tt = Math.min(dt, tl);
+    const p = [f.p[0] + f.v[0] * tt * (dt > tl ? 1 : 1), Math.max(.06, f.p[1] + f.v[1] * tt - 4.9 * tt * tt), f.p[2] + f.v[2] * tt];
+    parts.push({ m: M(T(...p), RY(f.spin[0] * tt), RX(f.spin[1] * tt), S(...f.s)), col: ZC.blade, em: Math.max(0, 3 - dt * 3), cast: true });
+  }
+  // shadow pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo); gl.viewport(0, 0, SHADOW, SHADOW);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+  gl.useProgram(depthP.p); gl.uniformMatrix4fv(depthP.u.uLightVP, false, LVP);
+  const dObj = (mesh, m) => { gl.uniformMatrix4fv(depthP.u.uM, false, m); gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count); };
+  dObj(structMesh, ident());
+  for (const p of parts) if (p.cast) dObj(cube, p.m);
+
+  // scene pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ms ? rt.msFbo : rt.sceneFbo); gl.viewport(0, 0, W, Hh);
+  gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+  gl.depthMask(false);
+  gl.useProgram(skyP.p);
+  const su = skyP.u;
+  gl.uniformMatrix4fv(su.uInvVP, false, invert(VP)); gl.uniform3fv(su.uCam, cam.eye); gl.uniform3fv(su.uLightDir, LIGHT);
+  gl.uniform3fv(su.uLightCol, LIGHT_COL); gl.uniform3fv(su.uFogCol, FOG_COL); gl.uniform3fv(su.uCorePos, CORE);
+  gl.uniform1f(su.uCoreGlow, 1); gl.uniform1f(su.uTime, t);
+  gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.depthMask(true);
+
+  useScene(VP, LVP, t, s, cam.eye);
+  const one = [1, 1, 1];
+  drawObj(terrainMesh, ident(), one, 0);
+  drawObj(decoMesh, ident(), one, 0);
+  drawObj(grassMesh, ident(), one, 0);
+  drawObj(structMesh, ident(), one, 0);
+  drawObj(crownMesh, crownM, one, 0);
+  for (let i = 0; i < rings.length; i++) drawObj(rings[i].mesh, ringM[i], one, 0);
+  drawObj(cube, coreM, hexL("#7ff6ff"), 14, 1, .15);
+  for (const p of parts) drawObj(cube, p.m, p.col, p.em);
+  for (const bx of [-5.5, 5.5]) for (let i = 0; i < 7; i++) {
+    const ph = frac(t * .9 + i / 7 + (bx > 0 ? .37 : 0)), sz = .55 * (1 - ph) + .08, a = rnd(i * 7 + bx) * 6.283;
+    drawObj(cube, M(T(bx + Math.cos(a) * .18 * ph, 2.35 + ph * 1.5, 146.5 + Math.sin(a) * .18 * ph), RY(t * 2 + i), S(sz, sz, sz)), hexL("#7ff6ff"), 7 * (1 - ph * .7), 1, .3);
+  }
+
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  const drawBursts = additive => {
+    for (const e of BURSTS) {
+      if (e.add !== additive) continue;
+      const dt = t - e.t; if (dt < 0 || dt > e.life) continue;
+      for (let i = 0; i < e.n; i++) {
+        const a = rnd(e.seed + i) * 6.283, b = .15 + rnd(e.seed + i * 3.1) * 1.2, sp = e.spd * (.35 + rnd(e.seed + i * 7.7) * .9);
+        const v = [Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp * e.up, Math.sin(a) * Math.cos(b) * sp];
+        const kk = 1 - dt / e.life, sz = e.size * (additive ? kk : (.6 + kk * .6));
+        const py = e.p[1] + v[1] * dt - .5 * e.grav * dt * dt;
+        drawObj(cube, M(T(e.p[0] + v[0] * dt, Math.max(.02, py), e.p[2] + v[2] * dt), RY(a + dt * 5), RX(dt * 4), S(sz, sz, sz * (additive ? 2.2 : 1))),
+          e.col, additive ? 5 : 0, additive ? kk : .95 * Math.min(1, kk * 3));
+      }
+    }
+  };
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  drawBursts(false);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  drawBursts(true);
+  const flame = (x, y, zz, h, k, inten) => {
+    for (let j = 0; j < 4; j++) { const ph = frac(t * (1.6 + rnd(k + j) * .8) + rnd(k * 3 + j)), sz = (.24 - j * .04) * (1 - ph * .6);
+      drawObj(cube, M(T(x + Math.sin(t * 7 + k + j) * .05, y + ph * h, zz), RY(t * 3 + k * 2 + j), S(sz, sz, sz)), j < 2 ? hexL("#ff6a1a") : hexL("#ffb347"), 1.8 * inten * (1 - ph * .7), (1 - ph) * .7); }
+  };
+  // last embers of the fires from part 2, dying out
+  for (let i = 0; i < 6; i++) { const a = rnd(i * 4.1) * 6.283, r = .3 + rnd(i * 2.3) * 1.7; flame(OLD_SLAM[0] + Math.cos(a) * r, 0, OLD_SLAM[2] + Math.sin(a) * r, .3, 100 + i * 7, .2 * (1 - seg(t, 6, 10))); }
+  // fire ring left by the spinning attack
+  if (t > 3.7 && t < 6.2) for (let i = 0; i < 14; i++) { const tt = 3.7 + i / 14 * 1.6; if (t < tt) continue;
+    const z2 = guardianPose(tt, null); flame(z2.tip[0], 0, z2.tip[2], .6, 300 + i * 11, 1 - seg(t, tt + .2, tt + 1.4)); }
+  // the monolith lends its power: a beam of light from the core into the wanderer's blade
+  { const a = seg(t, 6.15, 6.6) * (1 - seg(t, 6.95, 7.6));
+    if (a > 0) { const b = w.mid, d = sub(b, CORE), L = Math.hypot(...d), dn = norm(d);
+      const yaw = Math.atan2(dn[0], dn[2]), pitch = -Math.asin(dn[1]), grow = ease(seg(t, 6.15, 6.5), "o");
+      const tip = [CORE[0] + d[0] * grow, CORE[1] + d[1] * grow, CORE[2] + d[2] * grow], mid = lerp3(CORE, tip, .5);
+      for (const [wd, al] of [[.07, 1], [.2, .3], [.45, .08]])
+        drawObj(cube, M(T(...mid), RY(yaw), RX(pitch), S(wd, wd, L * grow)), CH.glow, 1.6, al * a * .6, .05); } }
+  // a ring of light where the greatsword shattered
+  for (const [t0, c0, col] of [[T_SHATTER, SHATTER, CH.glow], [T_FINAL, FINAL, CH.glow]]) {
+    if (t < t0 || t > t0 + 1.2) continue;
+    const p = (t - t0) / 1.2, R = .3 + ease(p, "o") * 5, n = 48, sl = 2 * Math.PI * R / n * 1.05;
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283, px = c0[0] + Math.cos(a) * R, pz = c0[2] + Math.sin(a) * R;
+      const near = Math.hypot(px - cam.eye[0], c0[1] - cam.eye[1], pz - cam.eye[2]); if (near < 2.5) continue;
+      drawObj(cube, M(T(px, c0[1], pz), RY(-a), S(.05, .05, sl)), col, 2.5, .5 * (1 - p) * (1 - p) * seg(near, 2.5, 4.5) * seg(p, 0, .1)); }
+  }
+  // light motes from the dissolving guardian rise toward the monolith
+  if (t > T_DISSOLVE) for (let i = 0; i < 70; i++) {
+    const t0 = T_DISSOLVE + rnd(i * 2.1) * 1.6, q = t - t0; if (q < 0 || q > 3.5) continue;
+    const s0 = [1.9 + (rnd(i * 3.7) - .5) * .8, .3 + rnd(i * 5.1) * 1.8, 140.3 + (rnd(i * 7.9) - .5) * .6];
+    const p = [s0[0] + Math.sin(q * 2 + i) * .3 * q - q * q * .1, s0[1] + q * q * 1.4 + q * .6, s0[2] + q * q * 1.6];
+    drawObj(cube, M(T(...p), RY(q * 4 + i), S(.035, .035, .035)), CH.glow, 9, Math.min(1, q * 4) * (1 - q / 3.5));
+  }
+  // the doorway opens: light fills the dark entrance
+  { const o = seg(t, 10.2, 11.6); if (o > 0) {
+    drawObj(cube, M(T(0, 2.2 + 6.8 * ease(o, "o"), 154.55), S(8.6, 13.6 * ease(o, "o"), .1)), CH.glow, .9 * o, .6, .3); } }
+  // cyan embers swirl around the supercharged blade
+  { const pw = seg(t, 6.3, 6.75) * (1 - seg(t, 7.8, 8.6)); if (pw > 0) for (let i = 0; i < 30; i++) {
+    const ph = frac(t * (.6 + rnd(i + 9) * .6) + rnd(i * 2.9)), p = xform(w.blade, [(rnd(i * 6.1) - .5) * .4 * ph, (rnd(i * 8.3) - .5) * .4 * ph, rnd(i * 4.7) * 1.1]);
+    drawObj(cube, M(T(p[0], p[1] + ph * .7, p[2]), RY(t * 3 + i), S(.025, .025, .025)), CH.glow, 10, pw * (1 - ph)); } }
+  // blade motion trails: a continuous ribbon swept by each blade over the last moments
+  for (const [fn, col, b0, b1] of (t < T_SHATTER ? [[wandererPose, CH.glow, .2, 1.12], [guardianPose, ZC.ember, .3, 1.75]] : [[wandererPose, CH.glow, .2, 1.12]])) {
+    const data = [], N = 14;
+    let prev = null;
+    for (let k = 0; k <= N; k++) {
+      if (fn === guardianPose && t - k * .007 >= T_DISSOLVE) break;
+      const g = k === 0 ? (fn === wandererPose ? w : z) : fn(t - k * .007, null);
+      const a = xform(g.blade, [0, 0, b0]), b = xform(g.blade, [0, 0, b1]);
+      if (prev) {
+        const moved = Math.hypot(b[0] - prev.b[0], b[1] - prev.b[1], b[2] - prev.b[2]);
+        const f0 = Math.min(1, Math.max(0, moved - .015) * 14) * (1 - (k - 1) / N), f1 = f0 * (1 - 1 / N);
+        if (f0 > .01) {
+          const c0 = col.map(v => v * f0), c1 = col.map(v => v * f1), m = [1, 0, 0];
+          const v = (p, c) => data.push(p[0], p[1], p[2], 0, 1, 0, c[0], c[1], c[2], 1, 0, 0);
+          v(prev.a, c0); v(prev.b, c0); v(b, c1); v(prev.a, c0); v(b, c1); v(a, c1);
+        }
+      }
+      prev = { a, b };
+    }
+    if (data.length) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, trailBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+      drawObj({ vao: trailVao, count: data.length / 12 }, ident(), [1, 1, 1], 2.2, .55);
+    }
+  }
+  // embers from the guard's eyes and his powered-up blade
+  for (let i = 0; i < 10; i++) {
+    const sp = .35 + rnd(i * 3.3) * .4, ph = frac(t * sp + rnd(i * 7.1));
+    drawObj(cube, M(T(z.eyes[0] + (rnd(i * 1.9) - .5) * .5, z.eyes[1] - .1 + ph * 1.3, z.eyes[2] + (rnd(i * 5.7) - .5) * .4), RY(i + t), S(.022, .022, .022)), ZC.ember, 9, (1 - ph) * .8);
+  }
+  if (z.power > 0) for (let i = 0; i < 40; i++) {
+    const ph = frac(t * (.6 + rnd(i) * .6) + rnd(i * 2.2)), along = rnd(i * 4.4) * 1.8;
+    const p = xform(z.blade, [(rnd(i * 6.6) - .5) * .5 * ph, (rnd(i * 8.8) - .5) * .5 * ph, along]);
+    drawObj(cube, M(T(p[0], p[1] + ph * .8, p[2]), RY(t * 3 + i), S(.03, .03, .03)), ZC.ember, 10, Math.min(1, z.power) * (1 - ph));
+  }
+  const pulse = 1 + Math.sin(t * 9) * .08;
+  for (const [bw, a] of [[2.0, 1], [4.5, .16], [9, .05]])
+    drawObj(cube, M(T(CORE[0], CORE[1] + 450, CORE[2]), RY(t * .3), S(bw * pulse, 900, bw * pulse)), hexL("#9ffaff"), 6, a, .15);
+  gl.useProgram(moteP.p);
+  gl.uniformMatrix4fv(moteP.u.uVP, false, VP); gl.uniform1f(moteP.u.uTime, t + 30); gl.uniform1f(moteP.u.uIgn, 1);
+  gl.uniform3fv(moteP.u.uCam, cam.eye); gl.uniform1f(moteP.u.uFogDens, .0085);
+  gl.bindVertexArray(moteVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, MOTES);
+  gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+
+  if (rt.ms) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.msFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.sceneFbo);
+    gl.blitFramebuffer(0, 0, W, Hh, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+  }
+  const L = rt.levels;
+  let src = rt.sceneTex, sw0 = W, sh0 = Hh;
+  for (let i = 1; i <= 2; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, 0);
+    fsq(downP, L[i].plainF, L[i].w, L[i].h); src = L[i].plain; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  src = L[1].plain; sw0 = L[1].w; sh0 = L[1].h;
+  for (let i = 2; i <= 6; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, i === 2 ? (HDR ? 1.1 : .75) : 0);
+    fsq(downP, L[i].bloomF, L[i].w, L[i].h); src = L[i].bloom; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  let upSrc = L[6].bloom;
+  for (let i = 5; i >= 2; i--) {
+    gl.useProgram(upP.p); bindTex(upP, "uSrc", 0, upSrc); bindTex(upP, "uAdd", 1, L[i].bloom);
+    gl.uniform2f(upP.u.uTexel, 1 / L[i + 1].w, 1 / L[i + 1].h);
+    fsq(upP, L[i].upF, L[i].w, L[i].h); upSrc = L[i].up;
+  }
+  const cp = xform(VP, CORE), cw = VP[3] * CORE[0] + VP[7] * CORE[1] + VP[11] * CORE[2] + VP[15];
+  gl.useProgram(raysP.p); bindTex(raysP, "uSrc", 0, L[2].bloom);
+  gl.uniform2f(raysP.u.uLightUv, (cp[0] / cw) * .5 + .5, (cp[1] / cw) * .5 + .5);
+  fsq(raysP, rt.raysF, L[2].w, L[2].h);
+  gl.useProgram(compP.p);
+  bindTex(compP, "uScene", 0, rt.sceneTex); bindTex(compP, "uDepth", 1, rt.depthTex);
+  bindTex(compP, "uBlur", 2, L[2].plain); bindTex(compP, "uBloom", 3, L[2].up); bindTex(compP, "uRays", 4, rt.rays);
+  const cu = compP.u;
+  gl.uniform1f(cu.uExposure, 1.35 + flashAt(t) * 1.2); gl.uniform1f(cu.uFocus, cam.focus); gl.uniform1f(cu.uDof, cam.dof);
+  gl.uniform1f(cu.uNear, .1); gl.uniform1f(cu.uFar, 1500); gl.uniform1f(cu.uTime, t);
+  gl.uniform1f(cu.uFade, Math.min(1, 1 - seg(t, CUT - .7, CUT)));
+  gl.uniform1f(cu.uRaysAmt, cw > 0 && (t < 5.6 || t > 10.0) ? .35 : 0); gl.uniform1f(cu.uBloomAmt, .6);
+  gl.uniform2f(cu.uRes, W, Hh);
+  const visible = aspect > 1.2 ? Math.min(1, aspect / 2.2) : 1;
+  gl.uniform1f(cu.uBars, (1 - visible) / 2);
+  fsq(compP, null, W, Hh);
+  setOpacity("tbc", t > CUT - .1 ? Math.min(seg(t, CUT - .1, CUT + .5), 1 - seg(t, END - .4, END - .05)) : 0);
+}
+const opCache = {};
+function setOpacity(id, v) { v = Math.round(v * 100) / 100; { opCache[id] = v; document.getElementById(id).style.opacity = v; } }
+
+// ---------------------------------------------------------------- sound
+// Every sound is placed on the real-time clock (slow motion stretches story time).
+const SWINGS = [[1.3, .9], [1.48, 1], [3.72, .7], [3.95, .7], [4.2, .8], [4.45, .7], [4.72, .8], [5.0, .7], [5.25, .9], [6.7, 1], [7.1, .8], [7.32, 1.1]];
+const CLANGS = [[4.3, .8], [4.9, .9], [5.35, 1]];
+const Sound = {
+  ctx: null, nodes: [],
+  init() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      const c = this.ctx = new AC();
+      this.master = c.createGain(); this.master.gain.value = .75;
+      const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+      this.master.connect(comp); comp.connect(c.destination);
+      this.verb = c.createConvolver();
+      const len = c.sampleRate * 3, ir = c.createBuffer(2, len, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+      this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = .45; this.verb.connect(vg); vg.connect(this.master);
+      const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), nd = nb.getChannelData(0);
+      for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+      this.noise = nb;
+    } catch (e) { this.ctx = null; }
+  },
+  stop() { for (const n of this.nodes) { try { n.stop(); } catch (e) {} } this.nodes = []; },
+  src(buf, loop) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = loop; this.nodes.push(s); return s; },
+  osc(type, f) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = f; this.nodes.push(o); return o; },
+  play(from) {
+    if (!this.ctx) return;
+    this.stop();
+    const c = this.ctx, now = c.currentTime + .03, r0 = realOf(from);
+    const at = st => now + Math.max(0, realOf(st) - r0), cutT = at(CUT), endT = at(END);
+    const fromOk = st => st >= from;
+    const g = v => { const n = c.createGain(); n.gain.value = v; return n; };
+    const env = (node, t0, peak, a, d) => { node.gain.setValueAtTime(0, t0); node.gain.linearRampToValueAtTime(peak, t0 + a); node.gain.exponentialRampToValueAtTime(.0008, t0 + a + d); };
+    const noiseHit = (t0, type, f, q, peak, a, d, toVerb, sweepTo) => {
+      const s = this.src(this.noise, false), fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t0); fl.Q.value = q;
+      if (sweepTo) fl.frequency.exponentialRampToValueAtTime(sweepTo, t0 + a + d);
+      const gg = g(0); env(gg, t0, peak, a, d); s.connect(fl); fl.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb);
+      s.start(t0, Math.random() * 1.2); s.stop(t0 + a + d + .05);
+    };
+    const tone = (t0, type, f, peak, a, d, toVerb, fTo) => {
+      const o = this.osc(type, f), gg = g(0); if (fTo) o.frequency.exponentialRampToValueAtTime(fTo, t0 + a + d);
+      env(gg, t0, peak, a, d); o.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb); o.start(t0); o.stop(t0 + a + d + .05);
+    };
+    // wind + beam hum, cut hard at the end
+    { const s = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 420; bp.Q.value = .5;
+      const gg = g(.1); gg.gain.setValueAtTime(.1, cutT); gg.gain.linearRampToValueAtTime(0, cutT + .04);
+      s.connect(bp); bp.connect(gg); gg.connect(this.master); s.start(now); s.stop(endT); }
+    { const o = this.osc("sine", 880), o2 = this.osc("sine", 1320.5), gg = g(.01); gg.gain.setValueAtTime(.01, cutT); gg.gain.linearRampToValueAtTime(0, cutT + .04);
+      o.connect(gg); o2.connect(gg); gg.connect(this.verb); o.start(now); o2.start(now); o.stop(endT); o2.stop(endT); }
+    // battle drums in real time (about 150 bpm), from the charge to the cut
+    { const beat = 60 / 150, start = at(0);
+      for (let tt = start, i = 0; tt < cutT - .05; tt += beat / 2, i++) {
+        if (tt < now) continue;
+        if ((tt > at(1.4) && tt < at(3.6)) || tt > at(5.5)) continue;
+        const inSlow = SLOW.some(([a, b]) => tt >= at(a) && tt < at(b));
+        const v = inSlow ? .3 : 1;
+        if (i % 4 === 0 || i % 8 === 3) tone(tt, "sine", 130, .55 * v, .003, .22, false, 42);
+        if (i % 4 === 2) { noiseHit(tt, "bandpass", 1800, .8, .22 * v, .002, .14, true); tone(tt, "triangle", 190, .12 * v, .002, .1); }
+        if (i % 2 === 1) noiseHit(tt, "highpass", 7000, .7, .05 * v, .001, .04);
+        if (i % 16 === 14 || i % 16 === 15) tone(tt, "sine", 95 - (i % 16 - 14) * 15, .35 * v, .003, .25, true, 50);
+      }
+      // low string-like ostinato
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+      const og = g(0); og.gain.setValueAtTime(0, Math.max(now, start)); og.gain.linearRampToValueAtTime(.06, Math.max(now, start) + .5);
+      og.gain.setValueAtTime(.06, at(1.4)); og.gain.linearRampToValueAtTime(0, at(1.5)); og.gain.setValueAtTime(0, at(3.6)); og.gain.linearRampToValueAtTime(.06, at(3.7)); og.gain.setValueAtTime(.06, at(5.4)); og.gain.linearRampToValueAtTime(0, at(5.6)); lp.connect(og); og.connect(this.master); og.connect(this.verb);
+      const notes = [55, 55, 65.4, 55, 58.3, 55, 49, 51.9];
+      for (const det of [-6, 6]) {
+        const o = this.osc("sawtooth", 55); o.detune.value = det;
+        for (let tt = start, i = 0; tt < cutT; tt += beat / 2, i++) o.frequency.setValueAtTime(notes[i % 8], Math.max(tt, now));
+        o.connect(lp); o.start(now); o.stop(endT);
+      } }
+    // roars
+    for (const [st, len] of [[.4, .6], [3.25, 1.0], [6.4, .5]]) {
+      if (!fromOk(st)) continue;
+      const tt = at(st), o = this.osc("sawtooth", 60), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 520;
+      const gg = g(0); gg.gain.setValueAtTime(0, tt); gg.gain.linearRampToValueAtTime(.28, tt + .08); gg.gain.setValueAtTime(.28, tt + len * .7); gg.gain.exponentialRampToValueAtTime(.001, tt + len + .3);
+      const trem = this.osc("sine", 13), tg = g(.12); trem.connect(tg); tg.connect(gg.gain);
+      o.frequency.setValueAtTime(70, tt); o.frequency.linearRampToValueAtTime(95, tt + len * .4); o.frequency.linearRampToValueAtTime(55, tt + len);
+      o.connect(lp); lp.connect(gg); gg.connect(this.master); gg.connect(this.verb); o.start(tt); trem.start(tt); o.stop(tt + len + .4); trem.stop(tt + len + .4);
+      noiseHit(tt, "bandpass", 500, 1.5, .2, .06, len, true);
+    }
+    for (const [st, v] of SWINGS) if (fromOk(st)) { const tt = at(st), d = Math.max(.15, realOf(st + .2) - realOf(st));
+      noiseHit(tt, "bandpass", 500, 1.2, .3 * v, d * .5, d * .6, false, 2600); }
+    for (const [st, v] of CLANGS) if (fromOk(st)) { const tt = at(st);
+      noiseHit(tt, "bandpass", 3200, 1.5, .5 * v, .001, .2, true);
+      for (const [f, a] of [[1240, .07], [1873, .06], [2931, .045], [4210, .03], [620, .05]]) tone(tt, "sine", f * (.95 + rnd(st * 9) * .1), a * v, .001, 1.4, true); }
+    // the passing cut: knee slide, missed smash, a ringing silence
+    if (fromOk(1.45)) { const t0 = at(1.45), t1 = at(2.2);
+      const s2 = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(2500, t0); bp.frequency.exponentialRampToValueAtTime(700, t1); bp.Q.value = 2;
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.18, t0 + .05); gg.gain.exponentialRampToValueAtTime(.001, t1);
+      s2.connect(bp); bp.connect(gg); gg.connect(this.master); s2.start(t0); s2.stop(t1 + .05); }
+    if (fromOk(1.55)) { const tt = at(1.55); tone(tt, "sine", 150, .5, .002, .3, true, 60); noiseHit(tt, "highpass", 3000, .7, .3, .002, .4, true);
+      for (const [f, a] of [[2637, .04], [3520, .03], [5274, .02]]) tone(tt, "sine", f, a, .01, 3.0, true); }
+    if (fromOk(1.62)) { const tt = at(1.62); tone(tt, "sine", 80, .8, .003, 1.6, true, 30); noiseHit(tt, "lowpass", 1200, .7, .6, .002, .8, true, 200); }
+    // spin attack: a roaring tornado of fire
+    if (from < 5.35) { const t0 = at(Math.max(from, 3.7)), t1 = at(5.35);
+      const s2 = this.src(this.noise, true), lp = c.createBiquadFilter(); lp.type = "bandpass"; lp.Q.value = .8; lp.frequency.setValueAtTime(500, t0);
+      for (let k = 0; k < 8; k++) lp.frequency.linearRampToValueAtTime(k % 2 ? 600 : 1800, t0 + (t1 - t0) * (k + 1) / 8);
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.3, t0 + .1); gg.gain.setValueAtTime(.3, t1 - .05); gg.gain.linearRampToValueAtTime(0, t1 + .3);
+      s2.connect(lp); lp.connect(gg); gg.connect(this.master); gg.connect(this.verb); s2.start(t0); s2.stop(t1 + .4); }
+    if (fromOk(5.35)) { const tt = at(5.35); tone(tt, "sine", 100, .5, .002, .25, false, 45); }
+    // the monolith answers: a descending shimmer and a rising choir
+    if (from < 7.4) { const t0 = at(Math.max(from, 6.1)), t1 = at(7.4);
+      for (const [f, a] of [[440, .03], [554.4, .025], [659.3, .025], [880, .02], [1108.7, .015], [1318.5, .012]]) {
+        const o = this.osc("sine", f * 2), og = g(0); o.frequency.setValueAtTime(f * 2, t0); o.frequency.exponentialRampToValueAtTime(f, at(6.6));
+        og.gain.setValueAtTime(0, t0); og.gain.linearRampToValueAtTime(a, at(6.6)); og.gain.setValueAtTime(a, t1 - .05); og.gain.linearRampToValueAtTime(0, t1 + .5);
+        o.connect(og); og.connect(this.verb); og.connect(this.master); o.start(t0); o.stop(t1 + .6); } }
+    // the greatsword shatters
+    if (fromOk(T_SHATTER)) { const tt = at(T_SHATTER);
+      tone(tt, "sine", 70, .9, .002, 2.5, true, 30); noiseHit(tt, "highpass", 2500, .7, .7, .001, .9, true);
+      for (let i = 0; i < 24; i++) { const d = rnd(i + 200) * 1.8; tone(tt + d * .4, "sine", 2000 + rnd(i * 7 + 200) * 4500, .04 * (1 - d / 2), .001, .25 + rnd(i) * .4, true); }
+      for (const [f, a] of [[1240, .08], [1873, .07], [2931, .05], [4210, .04]]) tone(tt, "sine", f, a, .001, 2.2, true); }
+    // the final strike: a blinding chord
+    if (fromOk(T_FINAL)) { const tt = at(T_FINAL);
+      tone(tt, "sine", 55, 1, .002, 3.5, true, 27); noiseHit(tt, "lowpass", 3000, .7, .6, .002, 1.4, true, 200);
+      for (const [f, a] of [[220, .06], [277.2, .05], [329.6, .05], [440, .045], [554.4, .035], [659.3, .03], [880, .02]]) tone(tt + .05, "sine", f, a, .02, 4.0, true); }
+    // dissolving into light: a cloud of tiny chimes
+    for (let i = 0; i < 40; i++) { const st = T_DISSOLVE + rnd(i * 3.3 + 400) * 2.2; if (!fromOk(st)) continue;
+      tone(at(st), "sine", 1500 + rnd(i * 5.1 + 400) * 3000, .025, .005, .6, true); }
+    // the doorway opens: a quiet, warm resolution
+    if (from < CUT) { const t0 = at(Math.max(from, 10.1));
+      for (const [f, a] of [[110, .04], [164.8, .03], [220, .03], [277.2, .025], [329.6, .025], [440, .015]]) {
+        const o = this.osc("triangle", f), og = g(0); og.gain.setValueAtTime(0, t0); og.gain.linearRampToValueAtTime(a, t0 + 1.5); og.gain.setValueAtTime(a, at(CUT) - .3); og.gain.linearRampToValueAtTime(0, endT);
+        o.connect(og); og.connect(this.verb); og.connect(this.master); o.start(t0); o.stop(endT + .1); } }
+  },
+};
+
+
+return { render, Sound, END, CUT, rate };
+})();
+
+// ---------------------------------------------------------------- playback: the three parts as one continuous film
+// Parts 1 and 2 hand over at their cut; part 3 plays to its end card, then the film loops.
+const SCENES = [SCENE1, SCENE2, SCENE3];
+const limitOf = i => i < 2 ? SCENES[i].CUT : SCENES[i].END;
+const params = new URLSearchParams(location.search);
+let cur = Math.max(0, Math.min(2, (parseInt(params.get("scene") || "1", 10) || 1) - 1));
+let story = parseFloat(params.get("t") || "0"), paused = params.has("pause"), started = false, last = 0;
+function playSound() { for (const s of SCENES) s.Sound.stop && s.Sound.ctx && s.Sound.stop(); const S = SCENES[cur].Sound; if (S.ctx) S.play(story); }
+function initSound() {
+  const S1 = SCENE1.Sound; S1.init();
+  if (!S1.ctx) return;
+  for (const s of [SCENE2.Sound, SCENE3.Sound]) { s.ctx = S1.ctx; s.master = S1.master; s.verb = S1.verb; s.noise = S1.noise; }
+}
+function startPlayback() {
+  if (started) return; started = true;
+  document.getElementById("start").style.display = "none";
+  initSound(); if (SCENE1.Sound.ctx) { SCENE1.Sound.ctx.resume(); playSound(); }
+  last = performance.now(); requestAnimationFrame(frame);
+}
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (!paused) {
+    story += dt * SCENES[cur].rate(story);
+    if (story >= limitOf(cur)) { cur = (cur + 1) % 3; story = 0; playSound(); }
+  }
+  SCENES[cur].render(story);
+  requestAnimationFrame(frame);
+}
+function togglePause() { paused = !paused; const c = SCENE1.Sound.ctx; if (c) { if (paused) c.suspend(); else c.resume(); } }
+document.getElementById("start").addEventListener("click", startPlayback);
+canvas.addEventListener("click", () => started && togglePause());
+addEventListener("keydown", e => {
+  if (!started) { if (e.code === "Space" || e.code === "Enter") startPlayback(); return; }
+  if (e.code === "Space") togglePause();
+  if (e.key === "r" || e.key === "R") { cur = 0; story = 0; paused = false; if (SCENE1.Sound.ctx) { SCENE1.Sound.ctx.resume(); playSound(); } }
+});
+addEventListener("resize", () => SCENES[cur].render(story));
+window.seek = (scene, t) => { cur = scene - 1; story = t; SCENES[cur].render(t); };   // for checking single frames
+if (params.has("t") || params.has("nosound")) { document.getElementById("start").style.display = "none"; started = true; last = performance.now(); requestAnimationFrame(frame); }
+else SCENE1.render(4.6);
+</script>
+</body>
+</html>
