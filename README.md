@@ -54,6 +54,13 @@ and fires a homing rocket. The rocket is simulated (pure pursuit with a turn lim
 break makes it overshoot by a hair, it swings back around and hits — the Marauder explodes into its own blocks.
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar1/`
 
+## SPACEWAR II (`spacewar2/`)
+The same dogfight as SPACEWAR with accurate gunnery: every laser bolt leaves exactly along the nose of the ship that fired it
+(the Marauder's tail gun straight back), carries the ship's own velocity, and stops at the first rock in its path. Where a
+nose-aligned shot would clip the other ship, the trigger moment shifts by a few hundredths of a second (all bolts keep ≥ 1 m
+off the hulls, `checkLasers()`). The big asteroid sits where the Lancer's guns really point, with a chase shot to show it.
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar2/`
+
 ---
 
 
