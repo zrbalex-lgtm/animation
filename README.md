@@ -109,6 +109,17 @@ The parts run their original scene code unchanged, each in its own scope, and sh
 
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar8/`
 
+## SPACEWAR — the complete hangar run, smoothed (`spacewar8fix/`)
+
+The same movie as `spacewar8/`, with smoothed movement:
+- Every ship eases into and out of its turns, so the bank never snaps (the hero's fastest bank change dropped from about 7,000°/s to 100°/s).
+- Character positions, headings, poses and aiming are averaged over a short window, so nobody spins around instantly. The fastest turn is now about 340°/s, a quick human turn.
+- The run-in to the hangar door curves into the level approach instead of kinking.
+
+All clearance checks still pass: the door gap is unchanged, the closest miss is 0.65 m, and every hit still lands.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar8fix/`
+
 ---
 
 
