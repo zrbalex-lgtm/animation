@@ -102,6 +102,13 @@ The whole squadron jumps to hyperspace, followed by a white flash and THE END.
 
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar7/`
 
+## SPACEWAR — the complete hangar run (`spacewar8/`)
+
+SPACEWAR III, IV, V, VI and VII played back to back as one movie (~75 s). Each part cuts over at its own fade to black, there is one title at the start, and THE END closes it.
+The parts run their original scene code unchanged, each in its own scope, and share one renderer, one set of render targets, one audio context and the SPACEWAR III world.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar8/`
+
 ---
 
 
