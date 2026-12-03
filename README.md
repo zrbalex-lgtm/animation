@@ -86,6 +86,14 @@ Every bolt is checked in code: misses stay clear of all bodies, and no bolt pass
 
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar5/`
 
+## SPACEWAR VI — security footage (`spacewar6/`)
+
+Sequel to SPACEWAR V (~15 s), seen only through the command ship's black-and-white security cameras. The overlay shows REC, the camera name, a time code, and a burst of static on every camera switch.
+The pilot runs through three corridors into the reactor control room and pulls the SELF DESTRUCT lever. The camera zooms in on the lever as he pulls it.
+The klaxon starts, the lights drop to emergency level, and he runs back the way he came.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar6/`
+
 ---
 
 
