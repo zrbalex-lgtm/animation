@@ -94,6 +94,14 @@ The klaxon starts, the lights drop to emergency level, and he runs back the way 
 
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar6/`
 
+## SPACEWAR VII — the jump (`spacewar7/`, finale)
+
+The last part (~17 s). The pilot runs back through the hangar while the self-destruct tears it apart. He jumps into his Lancer, which lifts and turns to face the sealed door.
+A missile blows the door out into space, and he boosts through the burning gap. The Lancer squadron forms up on him while the command ship explodes behind them.
+The whole squadron jumps to hyperspace, followed by a white flash and THE END.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar7/`
+
 ---
 
 
