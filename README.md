@@ -78,6 +78,14 @@ The other two mechanics grab blasters from the cart and the rack, and a firefigh
 
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar4/`
 
+## SPACEWAR V — the way out (`spacewar5/`)
+
+Sequel to SPACEWAR IV (~15 s). The firefight continues. One mechanic's bolt reaches the pilot, but it glances off his shoulder armour in a burst of sparks and ricochets into the ceiling.
+He shoots back and stuns both remaining mechanics, then runs across the hangar and out through a lit doorway in the back wall.
+Every bolt is checked in code: misses stay clear of all bodies, and no bolt passes through a prop.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar5/`
+
 ---
 
 
