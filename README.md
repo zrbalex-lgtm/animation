@@ -121,6 +121,14 @@ All clearance checks still pass: the door gap is unchanged, the closest miss is 
 
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar8fix/`
 
+## SPACEWAR — final cut (`spacewarfinal/`)
+
+The complete movie: `spacewar8fix/` with a reworked ending.
+- The Lancer squadron is already holding formation outside when he blasts out of the exploding command ship. He flies through them, eases into the empty point slot at the front and completes the formation, and they jump to hyperspace together.
+- The pilot now sits fully inside the cockpit under a see-through canopy. His helmet no longer pokes through the ship.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewarfinal/`
+
 ---
 
 
