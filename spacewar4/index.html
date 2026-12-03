@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SPACEWAR IV — inside the hangar</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #0d1a24 0%, #000 75%); z-index: 10; cursor: pointer;
+    font-family: system-ui, sans-serif; color: #bff9ff; user-select: none; }
+  #start .btn { width: 84px; height: 84px; border-radius: 50%; border: 2px solid rgba(127,246,255,.7);
+    display: flex; align-items: center; justify-content: center; font-size: 34px; padding-left: 6px; box-sizing: border-box;
+    box-shadow: 0 0 30px rgba(127,246,255,.35), inset 0 0 20px rgba(127,246,255,.15); }
+  #start p { margin-top: 18px; letter-spacing: .3em; font-size: 12px; opacity: .75; }
+  #hint { position: fixed; right: 12px; bottom: 10px; z-index: 9; font: 12px system-ui, sans-serif;
+    color: rgba(255,255,255,.4); pointer-events: none; }
+  .ov { position: fixed; left: 0; right: 0; text-align: center; z-index: 8; pointer-events: none; opacity: 0;
+    font-family: Georgia, "Times New Roman", serif; color: #dffcff; text-shadow: 0 0 18px rgba(127,246,255,.55), 0 2px 8px #000; }
+  #title { bottom: 18%; } #title h1 { margin: 0; font-weight: 400; letter-spacing: .6em; font-size: min(6vw, 40px); color: #e8f4ff; text-shadow: 0 0 18px rgba(111,200,255,.6), 0 2px 8px #000; }
+  #title p { margin: .5em 0 0; letter-spacing: .8em; font-size: min(2.6vw, 14px); color: #9fe9f2; }
+  #tbc { top: 46%; letter-spacing: .6em; font-size: min(3.4vw, 20px); color: #cfd8dc; text-shadow: none; }
+  #hud { position: fixed; display: none; z-index: 8; pointer-events: none; border: 2px solid #ffd27a; box-sizing: border-box;
+    -webkit-mask: linear-gradient(#000 0 0) top left / 22% 22% no-repeat, linear-gradient(#000 0 0) top right / 22% 22% no-repeat,
+      linear-gradient(#000 0 0) bottom left / 22% 22% no-repeat, linear-gradient(#000 0 0) bottom right / 22% 22% no-repeat; }
+  #door { position: fixed; left: 3vw; bottom: calc(9vh + 14px); z-index: 9; display: none; pointer-events: none; font: 12px/1.7 ui-monospace, Menlo, monospace;
+    color: #cfe8ff; background: rgba(5, 15, 30, .55); border: 1px solid rgba(111, 200, 255, .45); padding: 8px 12px; letter-spacing: .06em; }
+  #door .bar { display: inline-block; width: 90px; height: 8px; border: 1px solid #6fc8ff; vertical-align: middle; margin: 0 6px; }
+  #door .bar i { display: block; height: 100%; background: #ffb347; }
+  #hud span { position: absolute; left: 0; right: 0; top: 100%; margin-top: 6px; text-align: center; font: 700 11px system-ui, sans-serif; letter-spacing: .25em; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff;
+    font: 16px system-ui, sans-serif; z-index: 20; text-align: center; padding: 20px; background: #000; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start"><div class="btn">&#9654;</div><p>SOUND ON</p></div>
+<div id="title" class="ov"><h1>SPACEWAR IV</h1></div>
+<div id="hud"><span></span></div>
+<div id="tbc" class="ov" style="letter-spacing:.9em;font-size:min(5vw,30px);color:#e8f4ff">TO BE CONTINUED…</div>
+<div id="door"></div>
+<div id="hint">tap / space: pause &nbsp;·&nbsp; R: replay</div>
+<div id="err"></div>
+<script>
+"use strict";
+// =====================================================================
+// THE MONOLITH — one continuous shot, ~10 seconds.
+// Everything is generated in code: geometry, animation, light and sound.
+// =====================================================================
+
+// ---------------------------------------------------------------- math
+const D = Math.PI / 180;
+function ident() { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+function mul(a, b) {
+  const o = new Float32Array(16);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    o[i + j * 4] = a[i] * b[j * 4] + a[i + 4] * b[j * 4 + 1] + a[i + 8] * b[j * 4 + 2] + a[i + 12] * b[j * 4 + 3];
+  }
+  return o;
+}
+function M(...ms) { let r = ms[0]; for (let i = 1; i < ms.length; i++) r = mul(r, ms[i]); return r; }
+function T(x, y, z) { const m = ident(); m[12] = x; m[13] = y; m[14] = z; return m; }
+function S(x, y, z) { const m = ident(); m[0] = x; m[5] = y; m[10] = z; return m; }
+function RX(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+function RY(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+function RZ(a) { const c = Math.cos(a), s = Math.sin(a), m = ident(); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
+function perspective(fovy, aspect, n, f) {
+  const t = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+  m[0] = t / aspect; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f); return m;
+}
+function ortho(l, r, b, t, n, f) {
+  const m = ident(); m[0] = 2 / (r - l); m[5] = 2 / (t - b); m[10] = -2 / (f - n);
+  m[12] = -(r + l) / (r - l); m[13] = -(t + b) / (t - b); m[14] = -(f + n) / (f - n); return m;
+}
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const lerp = (a, b, p) => a + (b - a) * p;
+const lerp3 = (a, b, p) => [lerp(a[0], b[0], p), lerp(a[1], b[1], p), lerp(a[2], b[2], p)];
+function lookAt(e, t, up) {
+  const z = norm(sub(e, t)), x = norm(cross(up, z)), y = cross(z, x), m = new Float32Array(16);
+  m[0] = x[0]; m[4] = x[1]; m[8] = x[2]; m[1] = y[0]; m[5] = y[1]; m[9] = y[2]; m[2] = z[0]; m[6] = z[1]; m[10] = z[2];
+  m[12] = -dot(x, e); m[13] = -dot(y, e); m[14] = -dot(z, e); m[15] = 1; return m;
+}
+function invert(a) {
+  const o = new Float32Array(16);
+  const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = a;
+  const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11;
+  const b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12, b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30;
+  const b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+  const det = 1 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+  o[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det; o[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+  o[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det; o[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+  o[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det; o[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+  o[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det; o[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+  o[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det; o[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+  o[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det; o[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+  o[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det; o[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+  o[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det; o[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+  return o;
+}
+function xform(m, p) { return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]; }
+// sRGB hex -> linear colour (the renderer works in linear HDR)
+function hexL(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => Math.pow(c / 255, 2.2)); }
+function rnd(seed) { const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function noise2(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi;
+  const h = (a, b) => rnd(a * 57.3 + b * 131.9);
+  const sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+  return lerp(lerp(h(xi, zi), h(xi + 1, zi), sx), lerp(h(xi, zi + 1), h(xi + 1, zi + 1), sx), sz);
+}
+
+// ---------------------------------------------------------------- timeline helpers
+function ease(p, e) { return e === "l" ? p : e === "o" ? 1 - (1 - p) * (1 - p) : e === "i" ? p * p : e === "i3" ? p * p * p : p * p * (3 - 2 * p); }
+function K(keys, t) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (t < b[0]) return a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0]), b[2]);
+  }
+  return keys[keys.length - 1][1];
+}
+const seg = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+const frac = x => x - Math.floor(x);
+
+// ---------------------------------------------------------------- GL setup
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: true });
+function fail(msg) { const e = document.getElementById("err"); e.textContent = msg; e.style.display = "flex"; throw new Error(msg); }
+if (!gl) fail("This animation needs WebGL2. Try a newer browser.");
+const HDR = !!gl.getExtension("EXT_color_buffer_float");
+gl.getExtension("OES_texture_float_linear");
+
+function compile(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail("Shader error: " + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail("Link error: " + gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name.replace("[0]", ""); u[name] = gl.getUniformLocation(p, name); }
+  return { p, u };
+}
+
+// Shared fog / atmosphere code (used by scene and sky so they always match)
+const ATMOS = `
+uniform vec3 uCam, uLightDir, uLightCol, uFogCol, uCorePos;
+uniform float uFogDens, uFogFall, uCoreGlow;
+vec3 scatterCol(vec3 v) {
+  float m = max(dot(v, uLightDir), 0.0);
+  vec3 c = uFogCol + uLightCol * (pow(m, 6.0) * 0.22 + pow(m, 40.0) * 0.35);
+  float k = max(dot(v, normalize(uCorePos - uCam)), 0.0);
+  c += vec3(0.25, 0.9, 1.0) * uCoreGlow * (pow(k, 24.0) * 0.6 + pow(k, 5.0) * 0.045);
+  return c;
+}
+float fogAmt(vec3 w) {
+  float d = length(w - uCam);
+  float h = max(0.5 * (w.y + uCam.y), 0.0);
+  return 1.0 - exp(-d * uFogDens * exp(-h * uFogFall));
+}`;
+
+// Main scene shader: shadows, hemisphere + moon light, rim light, lantern point light, runes, fog
+const sceneP = program(`#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm;
+layout(location=2) in vec3 aCol; layout(location=3) in vec3 aMisc;
+uniform mat4 uM, uVP, uLightVP; uniform float uTime;
+out vec3 vW, vN, vC, vMisc; out vec4 vSh;
+void main() {
+  vec4 w = uM * vec4(aPos, 1.0);
+  if (aMisc.z > 0.0) { // grass sway
+    w.x += sin(uTime * 1.7 + w.x * 0.35 + w.z * 0.25) * 0.08 * aMisc.z;
+    w.z += cos(uTime * 1.3 + w.x * 0.21) * 0.05 * aMisc.z;
+  }
+  vW = w.xyz; vN = mat3(uM) * aNrm; vC = aCol; vMisc = aMisc;
+  vSh = uLightVP * w;
+  gl_Position = uVP * w;
+}`, `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 vW, vN, vC, vMisc; in vec4 vSh;
+${ATMOS}
+uniform vec3 uTint, uAmbTop, uAmbBot, uPointPos, uPointCol, uPoint2Pos, uPoint2Col, uPoint3Pos, uPoint3Col, uPoint4Pos, uPoint4Col;
+uniform float uEm, uAlpha, uRune, uFogMul, uShadowOn, uRuneMul;
+uniform sampler2DShadow uShadow;
+out vec4 o;
+float shadow() {
+  vec3 p = vSh.xyz / vSh.w * 0.5 + 0.5;
+  if (uShadowOn < 0.5 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
+  float s = 0.0, px = 1.0 / 2048.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
+    s += texture(uShadow, vec3(p.xy + vec2(x, y) * px * 1.5, p.z - 0.0015));
+  return s / 9.0;
+}
+void main() {
+  vec3 n = normalize(vN), v = normalize(uCam - vW);
+  vec3 base = vC * uTint;
+  float ao = vMisc.x, sh = shadow();
+  float ndl = max(dot(n, uLightDir), 0.0);
+  vec3 amb = mix(uAmbBot, uAmbTop, n.y * 0.5 + 0.5) * ao;
+  vec3 col = base * (amb + uLightCol * ndl * sh * mix(1.0, ao, 0.5));
+  // rim light from the moon behind things
+  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * smoothstep(-0.1, 0.7, dot(-v, uLightDir));
+  col += base * uLightCol * rim * 0.9 + uLightCol * rim * 0.04;
+  // lantern
+  vec3 lp = uPointPos - vW; float ld = length(lp);
+  col += base * uPointCol * (max(dot(n, lp / ld), 0.0) * 0.85 + 0.15) / (1.0 + ld * ld * 0.9) * ao;
+  // cold light from the doorway and from the drawn blade
+  vec3 lp2 = uPoint2Pos - vW; float ld2 = length(lp2);
+  col += base * uPoint2Col * (max(dot(n, lp2 / ld2), 0.0) * 0.9 + 0.1) / (1.0 + ld2 * ld2 * 0.035) * ao;
+  vec3 lp3 = uPoint3Pos - vW; float ld3 = length(lp3);
+  col += base * uPoint3Col * (max(dot(n, lp3 / ld3), 0.0) * 0.85 + 0.15) / (1.0 + ld3 * ld3 * 1.2) * ao;
+  vec3 lp4 = uPoint4Pos - vW; float ld4 = length(lp4);
+  col += base * uPoint4Col * (max(dot(n, lp4 / ld4), 0.0) * 0.85 + 0.15) / (1.0 + ld4 * ld4 * 1.0) * ao;
+  // emissive: object glow + runes that ignite in a wave
+  col += base * uEm;
+  if (vMisc.y > 0.0) {
+    float key = vW.z * 0.45 + vW.y;
+    float lit = clamp((uRune - key) / 6.0, 0.0, 1.0);
+    float edge = exp(-abs(uRune - key) * 0.35) * step(key, uRune + 2.0);
+    col += vC * vMisc.y * (0.08 + 9.0 * lit + 14.0 * edge) * uRuneMul;
+  }
+  float f = fogAmt(vW) * uFogMul;
+  col = mix(col, scatterCol(normalize(vW - uCam)), f);
+  o = vec4(col, uAlpha);
+}`);
+
+const depthP = program(`#version 300 es
+layout(location=0) in vec3 aPos; uniform mat4 uM, uLightVP;
+void main() { gl_Position = uLightVP * uM * vec4(aPos, 1.0); }`,
+`#version 300 es
+precision mediump float; out vec4 o; void main() { o = vec4(1.0); }`);
+
+const skyP = program(`#version 300 es
+out vec2 vNdc;
+void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0; vNdc = p; gl_Position = vec4(p, 0.9999, 1.0); }`,
+`#version 300 es
+precision highp float;
+in vec2 vNdc; ${ATMOS}
+uniform mat4 uInvVP; uniform float uTime;
+out vec4 o;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vnoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; } return s; }
+void main() {
+  vec4 p = uInvVP * vec4(vNdc, 1.0, 1.0);
+  vec3 d = normalize(p.xyz / p.w - uCam);
+  vec3 c = vec3(0.003, 0.004, 0.01);
+  float n1 = fbm(d * 2.5), n2 = fbm(d * 5.0 + 7.0);
+  c += vec3(0.32, 0.07, 0.42) * pow(n1, 3.0) * 0.7 + vec3(0.04, 0.22, 0.3) * pow(n2, 4.0) * 0.8;
+  for (int L = 0; L < 2; L++) { float sc = L == 0 ? 180.0 : 420.0; vec3 q = floor(d * sc); float st = hash(q);
+    if (st > (L == 0 ? 0.996 : 0.992)) c += vec3(0.8, 0.9, 1.0) * (st - 0.99) * (L == 0 ? 400.0 : 120.0) * (0.7 + 0.3 * sin(uTime * 2.0 + st * 80.0)); }
+  float m = dot(d, uLightDir);
+  c += vec3(9.0, 8.0, 6.5) * smoothstep(0.9993, 0.9996, m) + uLightCol * (pow(max(m, 0.0), 80.0) * 0.6 + pow(max(m, 0.0), 8.0) * 0.05);
+  vec3 P = normalize(vec3(-0.55, -0.3, 0.78)); float Rs = 0.36, b = dot(d, P), h2 = Rs * Rs - (1.0 - b * b);
+  if (h2 > 0.0 && b > 0.0) {
+    float tt = b - sqrt(h2); vec3 nrm = normalize(d * tt - P);
+    float lit = max(dot(nrm, uLightDir), 0.0), bands = fbm(nrm * 4.0 + vec3(0.0, nrm.y * 6.0, 0.0));
+    vec3 surf = mix(vec3(0.05, 0.16, 0.35), vec3(0.2, 0.45, 0.4), smoothstep(0.45, 0.6, bands));
+    surf = mix(surf, vec3(0.9), smoothstep(0.62, 0.75, fbm(nrm * 9.0 + 3.0)) * 0.7);
+    float rim = pow(1.0 - max(dot(nrm, -d), 0.0), 3.0);
+    c = surf * (0.03 + 1.6 * lit) + vec3(0.3, 0.6, 1.0) * rim * (0.2 + 1.2 * lit);
+  } else if (b > 0.0) { float edge = sqrt(max(0.0, 1.0 - b * b)) - Rs; c += vec3(0.25, 0.5, 1.0) * exp(-edge * 60.0) * 0.5 * max(0.2, dot(normalize(d - P * b), uLightDir) + 0.5); }
+  o = vec4(c, 1.0);
+}`);
+
+// Instanced glowing motes (fireflies near the path, rising sparks around the monolith)
+const moteP = program(`#version 300 es
+layout(location=0) in vec3 aPos; layout(location=4) in vec4 aInst;
+uniform mat4 uVP; uniform float uTime, uIgn; uniform vec3 uCam; uniform float uFogDens;
+out vec3 vCol;
+void main() {
+  float s = fract(aInst.w); bool far = aInst.w >= 10.0;
+  vec3 p = aInst.xyz + vec3(sin(uTime * 0.4 + s * 40.0) * 0.8, sin(uTime * 0.6 + s * 17.0) * 0.4, cos(uTime * 0.35 + s * 23.0) * 0.8);
+  float size = 0.03 + 0.03 * s;
+  float b = pow(0.5 + 0.5 * sin(uTime * 2.0 + s * 50.0), 3.0) * 6.0;
+  vec3 col = mix(vec3(1.0, 0.65, 0.25), vec3(0.4, 1.0, 0.9), step(0.65, s));
+  if (far) { p.y = aInst.y + mod(uTime * 6.0 * (0.4 + s) + s * 300.0, 150.0); p.xz += sin(uTime + s * 9.0) * 3.0; size = 0.45; b = uIgn * 7.0; col = vec3(0.35, 1.0, 1.0); }
+  float d = length(p - uCam);
+  vCol = col * b * exp(-d * uFogDens * (far ? 0.25 : 0.6));
+  gl_Position = uVP * vec4(p + aPos * size, 1.0);
+}`, `#version 300 es
+precision highp float; in vec3 vCol; out vec4 o; void main() { o = vec4(vCol, 1.0); }`);
+
+// Post-processing shaders
+const FSQ = `#version 300 es
+out vec2 vUv; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const downP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc; uniform vec2 uTexel; uniform float uThr; out vec4 o;
+vec3 bright(vec3 c) { float l = max(c.r, max(c.g, c.b)); return c * max(l - uThr, 0.0) / max(l, 1e-4); }
+void main() {
+  vec3 c = texture(uSrc, vUv).rgb * 4.0;
+  c += texture(uSrc, vUv + uTexel * vec2(-1, -1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, -1)).rgb;
+  c += texture(uSrc, vUv + uTexel * vec2(-1, 1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, 1)).rgb;
+  c /= 8.0;
+  o = vec4(uThr > 0.0 ? bright(c) : c, 1.0);
+}`);
+const upP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc, uAdd; uniform vec2 uTexel; out vec4 o;
+void main() {
+  vec3 c = vec3(0.0);
+  c += texture(uSrc, vUv + uTexel * vec2(-1, -1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, -1)).rgb;
+  c += texture(uSrc, vUv + uTexel * vec2(-1, 1)).rgb + texture(uSrc, vUv + uTexel * vec2(1, 1)).rgb;
+  c += 2.0 * (texture(uSrc, vUv + uTexel * vec2(-1, 0)).rgb + texture(uSrc, vUv + uTexel * vec2(1, 0)).rgb);
+  c += 2.0 * (texture(uSrc, vUv + uTexel * vec2(0, -1)).rgb + texture(uSrc, vUv + uTexel * vec2(0, 1)).rgb);
+  c += 4.0 * texture(uSrc, vUv).rgb;
+  o = vec4(c / 16.0 + texture(uAdd, vUv).rgb, 1.0);
+}`);
+const raysP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc; uniform vec2 uLightUv; out vec4 o;
+void main() {
+  vec2 dlt = (uLightUv - vUv) / 48.0; vec2 uv = vUv; float w = 1.0; vec3 c = vec3(0.0);
+  for (int i = 0; i < 48; i++) { uv += dlt; c += texture(uSrc, uv).rgb * w; w *= 0.965; }
+  o = vec4(c / 24.0, 1.0);
+}`);
+const compP = program(FSQ, `#version 300 es
+precision highp float; in vec2 vUv;
+uniform sampler2D uScene, uDepth, uBlur, uBloom, uRays;
+uniform float uExposure, uFocus, uDof, uNear, uFar, uTime, uFade, uRaysAmt, uBloomAmt, uBars;
+uniform vec2 uRes; out vec4 o;
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+float lin(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+void main() {
+  vec2 c = vUv - 0.5;
+  vec2 ca = c * 0.004 * dot(c, c) * 4.0;
+  vec3 col = vec3(texture(uScene, vUv + ca).r, texture(uScene, vUv).g, texture(uScene, vUv - ca).b);
+  float z = lin(texture(uDepth, vUv).r);
+  float coc = clamp(abs(z - uFocus) / (uFocus * 1.2), 0.0, 1.0) * uDof;
+  col = mix(col, texture(uBlur, vUv).rgb, smoothstep(0.0, 1.0, coc));
+  col += texture(uBloom, vUv).rgb * uBloomAmt + texture(uRays, vUv).rgb * uRaysAmt;
+  col = aces(col * uExposure);
+  // grade: cool shadows, warm highlights
+  float l = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col * vec3(0.92, 1.0, 1.07), col * vec3(1.05, 1.0, 0.94), smoothstep(0.2, 0.8, l));
+  col = pow(col, vec3(1.0 / 2.2));
+  col *= 1.0 - dot(c, c) * 0.9; // vignette
+  float g = fract(sin(dot(vUv * uRes + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
+  col += (g - 0.5) * 0.035;
+  col *= uFade;
+  if (abs(vUv.y - 0.5) > 0.5 - uBars) col = vec3(0.0);
+  o = vec4(col, 1.0);
+}`);
+
+// ---------------------------------------------------------------- geometry
+// vertex = pos3 nrm3 col3 misc3 (misc: ambient occlusion, rune glow, grass sway)
+const FACES = [
+  [[1, 0, 0], [[.5, -.5, -.5], [.5, .5, -.5], [.5, .5, .5], [.5, -.5, .5]]],
+  [[-1, 0, 0], [[-.5, -.5, .5], [-.5, .5, .5], [-.5, .5, -.5], [-.5, -.5, -.5]]],
+  [[0, 1, 0], [[-.5, .5, -.5], [-.5, .5, .5], [.5, .5, .5], [.5, .5, -.5]]],
+  [[0, -1, 0], [[-.5, -.5, .5], [-.5, -.5, -.5], [.5, -.5, -.5], [.5, -.5, .5]]],
+  [[0, 0, 1], [[.5, -.5, .5], [.5, .5, .5], [-.5, .5, .5], [-.5, -.5, .5]]],
+  [[0, 0, -1], [[-.5, -.5, -.5], [-.5, .5, -.5], [.5, .5, -.5], [.5, -.5, -.5]]],
+];
+class Geo {
+  constructor() { this.a = []; }
+  v(p, n, c, m) { this.a.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], m[0], m[1], m[2]); }
+  // Generic box; opt.rune glow amount, opt.ground darkens bottom edges, opt.sway for grass, opt.skipBottom
+  box(cx, cy, cz, sx, sy, sz, col, opt = {}) {
+    for (let f = 0; f < 6; f++) {
+      const [n, q] = FACES[f];
+      if (opt.skipBottom && f === 3) continue;
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const c = q[i];
+        const ao = opt.ground && c[1] < 0 && f !== 3 ? 0.55 : 1;
+        this.v([cx + c[0] * sx, cy + c[1] * sy, cz + c[2] * sz], n, col, [ao, opt.rune || 0, opt.sway ? (c[1] + .5) : 0]);
+      }
+    }
+  }
+  quad(p4, n, col, ao4, rune = 0) {
+    const order = ao4[0] + ao4[2] > ao4[1] + ao4[3] ? [0, 1, 2, 0, 2, 3] : [1, 2, 3, 1, 3, 0];
+    for (const i of order) this.v(p4[i], n, col, [ao4[i], rune, 0]);
+  }
+}
+function makeMesh(geo) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.a), gl.STATIC_DRAW);
+  for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12); }
+  gl.bindVertexArray(null);
+  return { vao, count: geo.a.length / 12 };
+}
+const cubeGeo = new Geo(); cubeGeo.box(0, 0, 0, 1, 1, 1, [1, 1, 1]);
+const cube = makeMesh(cubeGeo);
+
+// =====================================================================
+// SPACEWAR IV — through the closing door, and a firefight in the hangar.
+// Story time 0 here is the last frame of SPACEWAR III (its t = 14 s).
+// =====================================================================
+const PAL = {
+  white: hexL("#d9dde2"), grey: hexL("#9aa1aa"), dark: hexL("#3a3f47"), blue: hexL("#2f6fd6"), glass: hexL("#7fd8ff"),
+  engA: hexL("#6fc8ff"), gun: hexL("#55595f"), laserA: hexL("#ff4a3a"),
+  mHull: hexL("#4a4f57"), mDark: hexL("#2c3036"), mAccent: hexL("#d4762c"), engB: hexL("#ff9a3c"), laserB: hexL("#5dff7a"),
+  cap: ["#3d4249", "#34393f", "#464b53", "#2e3237"].map(hexL), capLight: hexL("#ffb347"), hangar: hexL("#ffcf7a"),
+  frig: ["#c9ced4", "#b7bcc3", "#d6dade"].map(hexL), junk: ["#565b63", "#4b5058", "#60666e", "#3a3f47"].map(hexL),
+};
+const DTF = 1 / 120, T0 = -2, T1 = 24;
+function integrate(program, start) {
+  const out = []; let p = [...start.p], yaw = start.yaw, pitch = start.pitch;
+  for (let t = T0; t <= T1; t += DTF) {
+    const c = program(t);
+    yaw += c.yaw * D * DTF; pitch += c.pitch * D * DTF;
+    const f = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
+    p = [p[0] + f[0] * c.v * DTF, p[1] + f[1] * c.v * DTF, p[2] + f[2] * c.v * DTF];
+    out.push({ p, yaw, pitch, bank: Math.max(-75, Math.min(75, -c.yaw * .9)) * D + (c.roll || 0) * D, v: c.v });
+  }
+  return out;
+}
+function sampleAt(path, t) {
+  const f = (Math.max(T0, Math.min(T1 - .02, t)) - T0) / DTF, i = Math.floor(f), k = f - i, a = path[i], b = path[i + 1];
+  return { p: lerp3(a.p, b.p, k), yaw: lerp(a.yaw, b.yaw, k), pitch: lerp(a.pitch, b.pitch, k), bank: lerp(a.bank, b.bank, k), v: a.v };
+}
+const frameOf = (p, s) => { const m = M(T(...p), RY(s.yaw), RX(-s.pitch), RZ(s.bank)); return { p, m, f: [m[8], m[9], m[10]], up: [m[4], m[5], m[6]], right: [-m[0], -m[1], -m[2]] }; };
+
+// ---------------------------------------------------------------- the hero's flight
+const T_PULL = 8.95, T_HOME = 10.45, T_BOOST = 12.4;
+const HERO = integrate(t => {
+  if (t < 2) return { v: 40, yaw: 14 * Math.sin(2 * Math.PI * t / 2.5), pitch: 6 * Math.sin(2 * Math.PI * t / 3) };
+  if (t < 5) return { v: 42, yaw: 42 * Math.sin(2 * Math.PI * (t - 2) / 2.2), pitch: 14 * Math.sin(2 * Math.PI * (t - 2) / 1.7) };
+  if (t < 6.5) return { v: 44, yaw: -48, pitch: 6 };
+  if (t < 8.3) return { v: 44, yaw: 50 * Math.sin(2 * Math.PI * (t - 6.5) / 1.3), pitch: 18 * Math.sin(2 * Math.PI * (t - 6.5) / .9) };
+  if (t < T_PULL) return { v: 44, yaw: 0, pitch: 0 };
+  if (t < T_HOME) return { v: 46, yaw: 72, pitch: 24 * Math.cos(Math.PI * (t - T_PULL) / (T_HOME - T_PULL)) };
+  if (t < T_BOOST) return { v: 55, yaw: 0, pitch: 0 };
+  return { v: 55 + 11 * Math.min(1, (t - T_BOOST) / .6), yaw: 0, pitch: 0 };
+}, { p: [0, 0, 0], yaw: 0, pitch: 0 });
+const hero = t => { const s = sampleAt(HERO, t); return frameOf(s.p, s); };
+const heroVel = t => sub(sampleAt(HERO, t + .01).p, sampleAt(HERO, t - .01).p).map(v => v / .02);
+
+// ---------------------------------------------------------------- ship models (nose along +z)
+function lancerParts() {
+  const P = [], b = (x, y, z, sx, sy, sz, col, em = 0, rot = null) => P.push({ m: rot ? M(T(x, y, z), rot, S(sx, sy, sz)) : M(T(x, y, z), S(sx, sy, sz)), col, em });
+  b(0, 0, 0, 1.0, .8, 5.2, PAL.white); b(0, -.05, 3.0, .7, .55, 1.4, PAL.white); b(0, -.1, 4.0, .4, .35, .9, PAL.grey);
+  b(0, .45, 1.1, .6, .35, 1.4, PAL.glass, .6); b(0, .42, 1.1, .64, .2, 1.5, PAL.dark);
+  b(0, .02, .2, 1.04, .12, 4.6, PAL.blue); b(0, .7, -2.0, .12, 1.2, 1.4, PAL.white); b(0, .9, -2.2, .14, .5, .9, PAL.blue);
+  for (const s of [-1, 1]) { const sw = RY(s * 18 * D);
+    b(s * 2.0, 0, -.6, 3.4, .14, 1.8, PAL.white, 0, sw); b(s * 2.2, .03, -.4, 2.6, .16, .3, PAL.blue, 0, sw);
+    b(s * 3.6, 0, .2, .2, .2, 3.0, PAL.gun); b(s * 3.6, 0, 1.8, .1, .1, .5, PAL.dark);
+    b(s * .85, 0, -2.4, .6, .6, 1.8, PAL.grey); b(s * .85, 0, -3.35, .5, .5, .15, PAL.engA, 6); }
+  return P;
+}
+function marauderParts() {
+  const P = [], b = (x, y, z, sx, sy, sz, col, em = 0, tag = "") => P.push({ m: M(T(x, y, z), S(sx, sy, sz)), col, em, tag });
+  for (const s of [-1, 1]) { const tag = s > 0 ? "engL" : "";
+    b(s * 1.6, 0, 0, 1.0, 1.0, 6.4, PAL.mHull, 0, s > 0 ? "hullL" : ""); b(s * 1.6, -.1, 3.4, .7, .7, .8, PAL.mDark); b(s * 1.6, .52, .5, .3, .06, 4, PAL.mAccent);
+    b(s * 1.6, 0, -3.3, .8, .8, .15, PAL.engB, 6, tag); b(s * 2.2, 0, 1.0, .25, .25, 2.6, PAL.mDark); b(s * 2.15, 0, 2.4, .12, .12, .4, PAL.mAccent, 2); }
+  b(0, 0, .2, 2.4, .25, 3.0, PAL.mDark); b(0, .25, 1.6, 1.1, .8, 1.8, PAL.mHull); b(0, .5, 2.1, .8, .3, .7, PAL.glass, .5);
+  b(0, .75, -1.8, .9, .45, .9, PAL.mHull); for (const s of [-.15, .15]) b(s, .8, -2.6, .08, .08, .8, PAL.gun);
+  b(0, -.35, -1, 1.6, .15, 1.2, PAL.mAccent);
+  return P;
+}
+const LANCER = lancerParts(), MARAUDER = marauderParts();
+const GUNS_A = [[3.6, 0, 2.1], [-3.6, 0, 2.1]], GUNS_B = [[2.2, 0, 2.5], [-2.2, 0, 2.5]];
+const ENG = { a: [[.85, 0, -3.4], [-.85, 0, -3.4]], b: [[1.6, 0, -3.4], [-1.6, 0, -3.4]] };
+
+// ---------------------------------------------------------------- the Marauder he hunts (M1)
+// Before the hit it flies the hero's own line 0.7 s ahead, cutting in from the side; after the hit it drifts and tumbles.
+const LEAD = .7;
+const SIDE0 = hero(6.4).right;
+function m1Live(t) {
+  const s = sampleAt(HERO, t + LEAD), k = 1 - ease(seg(t, 4.6, 6.4));
+  const p = [s.p[0] + SIDE0[0] * 45 * k, s.p[1] + 9 * k, s.p[2] + SIDE0[2] * 45 * k];
+  return frameOf(p, { ...s, yaw: s.yaw - .9 * k, bank: s.bank - .6 * k });
+}
+
+// ---------------------------------------------------------------- lasers: always along the nose of the firing ship
+const LASER_SPEED = 170, LIFE = 1.0, LASERS = [];
+// hero's bursts at the Marauder: the first ones miss while it jinks; the straight run lets the last ones hit
+function heroBurst(t0) {
+  const h = hero(t0), vel0 = heroVel(t0), out = [];
+  for (const g of GUNS_A) {
+    const from = xform(h.m, g), vel = h.f.map((v, i) => v * LASER_SPEED + vel0[i]);
+    let hit = null, life = LIFE, clear = 99;
+    for (let d = 0; d < LIFE; d += .002) { const p = from.map((v, i) => v + vel[i] * d), m = m1Live(t0 + d), dd = Math.hypot(...sub(p, m.p)); clear = Math.min(clear, dd - 3);
+      if (dd < 2.6) { hit = p; life = d; break; } }
+    out.push({ who: "a", t0, from, vel, life, hit, clear });
+  }
+  return out;
+}
+const HERO_SHOTS = [7.0, 7.12, 7.5, 7.62, 8.0, 8.12, 8.5, 8.62, 8.74];
+let T_M1HIT = null, M1_HITP = null;
+for (const t0 of HERO_SHOTS) {
+  if (T_M1HIT !== null && t0 > T_M1HIT) break;
+  // while the Marauder still jinks every bolt must miss cleanly; only the straight run may connect
+  const good = pr => pr.every(b => b.hit ? t0 >= 8.3 : b.clear >= 1);
+  let pair = null; for (const dt of [0, .04, -.04, .08, -.08, .12]) { const pr = heroBurst(t0 + dt); if (good(pr)) { pair = pr; break; } }
+  if (!pair) continue;
+  for (const b of pair) { LASERS.push({ ...b, col: PAL.laserA, hero: true });
+    if (b.hit && (T_M1HIT === null || b.t0 + b.life < T_M1HIT)) { T_M1HIT = b.t0 + b.life; M1_HITP = b.hit; } }
+}
+if (T_M1HIT === null) T_M1HIT = 8.85;
+const M1_AT_HIT = m1Live(T_M1HIT), M1_VEL = sub(m1Live(T_M1HIT + .01).p, m1Live(T_M1HIT - .01).p).map(v => v / .02);
+const SPIN_AXIS = norm([.3, 1, .5]);
+function m1(t) {
+  if (t < T_M1HIT) return m1Live(t);
+  const d = t - T_M1HIT, slow = d - d * d * .05;
+  const p = [M1_AT_HIT.p[0] + M1_VEL[0] * slow, M1_AT_HIT.p[1] + M1_VEL[1] * slow - d * d * .4, M1_AT_HIT.p[2] + M1_VEL[2] * slow];
+  // tumble: rotate the ship's frame about a tilted axis
+  const a = d * 1.4, c = Math.cos(a), s = Math.sin(a), [x, y, z] = SPIN_AXIS;
+  const R = new Float32Array([c + x * x * (1 - c), y * x * (1 - c) + z * s, z * x * (1 - c) - y * s, 0, x * y * (1 - c) - z * s, c + y * y * (1 - c), z * y * (1 - c) + x * s, 0,
+    x * z * (1 - c) + y * s, y * z * (1 - c) - x * s, c + z * z * (1 - c), 0, 0, 0, 0, 1]);
+  const m = M(T(...p), R, T(-M1_AT_HIT.p[0], -M1_AT_HIT.p[1], -M1_AT_HIT.p[2]), M1_AT_HIT.m);
+  return { p, m, f: [m[8], m[9], m[10]], up: [m[4], m[5], m[6]], right: [-m[0], -m[1], -m[2]] };
+}
+
+// ---------------------------------------------------------------- the fleet battle around him
+const FLEET = [];
+for (let i = 0, tries = 0; FLEET.length < 42 && tries < 1400; tries++, i++) {
+  const team = FLEET.length % 2 ? "b" : "a", tc = rnd(i * 1.7) * 12.5, h = hero(tc);
+  const off = [(rnd(i * 2.3) - .5) * 100, (rnd(i * 3.1) - .5) * 40, (rnd(i * 4.9) - .1) * 90];
+  const pc = [h.p[0] + off[0], h.p[1] + off[1], h.p[2] + off[2]];
+  const yaw0 = rnd(i * 5.3) * Math.PI * 2, v = 34 + rnd(i * 6.7) * 18, f0 = [Math.sin(yaw0), 0, Math.cos(yaw0)];
+  const start = [pc[0] - f0[0] * v * (tc - T0), pc[1], pc[2] - f0[2] * v * (tc - T0)];
+  const seed = i * 11;
+  const path = integrate(t => { const k = Math.floor((t + 5) / 1.6); return { v, yaw: (rnd(seed + k) - .5) * 70, pitch: (rnd(seed + k * 3) - .5) * 24 }; }, { p: start, yaw: yaw0, pitch: 0 });
+  // keep the fleet off the hero's and the hunted Marauder's flight lines
+  let ok = true;
+  for (let t = 0; t < 14.5 && ok; t += .1) { const p = sampleAt(path, t).p; if (Math.hypot(...sub(p, hero(t).p)) < 13 || Math.hypot(...sub(p, m1Live(t).p)) < 12) ok = false; }
+  for (const o of FLEET) for (let t = 0; t < 14.5 && ok; t += .2) if (Math.hypot(...sub(sampleAt(path, t).p, sampleAt(o.path, t).p)) < 9) ok = false;
+  if (ok) FLEET.push({ team, path, seed, dies: null });
+}
+const fleetFrame = (s, t) => { const q = sampleAt(s.path, t); return frameOf(q.p, q); };
+// a few fleet ships are destroyed in view: an unseen fighter's bolt arrives, then the ship blows apart
+const EXPLOSIONS = [];
+for (const te of [1.4, 3.1, 4.5, 6.0, 9.9]) {
+  const h = hero(te); let best = null, bd = 1e9;
+  for (const s of FLEET) { if (s.dies) continue; const p = fleetFrame(s, te).p, d = sub(p, h.p), dist = Math.hypot(...d);
+    if (dist > 25 && dist < 140 && dot(norm(d), h.f) > .2 && dist < bd) { bd = dist; best = s; } }
+  if (!best) continue;
+  best.dies = te; const fr = fleetFrame(best, te);
+  EXPLOSIONS.push({ t: te, p: fr.p, m: fr.m, vel: sub(fleetFrame(best, te + .01).p, fr.p).map(v => v / .01), parts: best.team === "a" ? LANCER : MARAUDER, size: 1 });
+  const from = [fr.p[0] - fr.f[0] * 40 + fr.right[0] * 8, fr.p[1] + 4, fr.p[2] - fr.f[2] * 40 + fr.right[2] * 8];
+  const dir = norm(sub(fr.p, from)), L = Math.hypot(...sub(fr.p, from));
+  for (const k of [0, .07]) LASERS.push({ who: "x", t0: te - L / LASER_SPEED - k, from, vel: dir.map(v => v * LASER_SPEED), life: L / LASER_SPEED, hit: fr.p, col: best.team === "a" ? PAL.laserB : PAL.laserA });
+}
+// fleet gunfire: along each ship's nose; a bolt that reaches a ship stops there in sparks; none may touch the hero or M1
+const SHIPS_AT = t => FLEET.filter(s => !s.dies || t < s.dies).map(s => ({ s, p: fleetFrame(s, t).p }));
+for (const s of FLEET) {
+  for (let t0 = rnd(s.seed) * .8; t0 < 14; t0 += .5 + rnd(s.seed + t0 * 7) * .9) {
+    if (s.dies && t0 > s.dies - .1) break;
+    const fr = fleetFrame(s, t0), vel0 = sub(fleetFrame(s, t0 + .01).p, fr.p).map(v => v / .01), guns = s.team === "a" ? GUNS_A : GUNS_B;
+    for (const g of guns) {
+      const from = xform(fr.m, g), vel = fr.f.map((v, i) => v * LASER_SPEED + vel0[i]);
+      let life = LIFE, hit = null, bad = false;
+      for (let d = 0; d < LIFE; d += .004) { const t = t0 + d, p = from.map((v, i) => v + vel[i] * d);
+        if (Math.hypot(...sub(p, hero(t).p)) < 6 || Math.hypot(...sub(p, m1(t).p)) < 5.5) { bad = true; break; }
+        const tgt = SHIPS_AT(t).find(o => o.s !== s && Math.hypot(...sub(p, o.p)) < 3); if (tgt) { hit = p; life = d; break; } }
+      if (!bad) LASERS.push({ who: s.team, t0, from, vel, life, hit, col: s.team === "a" ? PAL.laserA : PAL.laserB });
+    }
+  }
+}
+window.checkM1Gap = () => { let md = 99; for (let t = T_M1HIT; t < 14; t += .02) md = Math.min(md, Math.hypot(...sub(hero(t).p, m1(t).p))); return md; };
+window.checkHeroClear = () => { let md = 99; for (const l of LASERS) { if (l.hero || (l.who === "x")) continue; for (let d = 0; d < l.life; d += .004) md = Math.min(md, Math.hypot(...sub(l.from.map((v, i) => v + l.vel[i] * d), hero(l.t0 + d).p)) - 3.8); } return md; };
+
+// ---------------------------------------------------------------- the command ship and its hangar door
+const T_END_SHOT = 14.0, D_END = 300, SPEED_END = 66;
+const HE = hero(T_END_SHOT);
+const T_ARRIVE = T_END_SHOT + D_END / SPEED_END;          // when the Lancer reaches the door if he holds speed
+const GAP_AT_ARRIVAL = 2.6, H0 = 22, T_DOOR0 = 9.4;        // door 22 m tall, starts closing at 9.4 s
+// solve for the moment the door seals so that the gap is 2.6 m when he arrives (the Lancer is 1.7 m tall)
+const DELTA = GAP_AT_ARRIVAL * (T_ARRIVE - T_DOOR0) / (H0 - GAP_AT_ARRIVAL);
+const T_SEALED = T_ARRIVE + DELTA;
+const doorGap = t => H0 * Math.max(0, Math.min(1, (T_SEALED - t) / (T_SEALED - T_DOOR0)));
+const HANGAR = [HE.p[0] + HE.f[0] * D_END, HE.p[1], HE.p[2] + HE.f[2] * D_END];
+const CMD_YAW = Math.atan2(HE.f[0], HE.f[2]);
+const CMD = M(T(...HANGAR), RY(CMD_YAW));   // local -z faces the incoming Lancer; the hangar opening is at the origin
+window.doorInfo = () => ({ arrive: T_ARRIVE, sealed: T_SEALED, gapAtArrival: doorGap(T_ARRIVE), gapAtEnd: doorGap(T_END_SHOT), marginSec: DELTA });
+const cmd = new Geo();
+{ const b = (x, y, z, sx, sy, sz, col, opt) => cmd.box(x, y, z, sx, sy, sz, col, opt);
+  // the hull: a long armoured wedge, hangar face toward the Lancer
+  b(0, 0, 60, 160, 40, 120, PAL.cap[0]); b(0, -14, 140, 120, 20, 120, PAL.cap[1]); b(0, 26, 110, 70, 14, 160, PAL.cap[2]);
+  b(0, 46, 150, 30, 26, 40, PAL.cap[3]); b(0, 62, 160, 14, 8, 24, PAL.cap[1]); b(0, 66, 160, 40, 2, 3, PAL.cap[2]);
+  for (const s of [-1, 1]) { b(s * 95, -4, 90, 30, 26, 170, PAL.cap[1]); b(s * 95, -4, 4, 24, 20, 4, PAL.engB, { rune: 0 }); b(s * 110, 10, 60, 6, 6, 90, PAL.cap[3]); }
+  for (let i = 0; i < 14; i++) { b(-70 + i * 10.8, 21, -0.4, 4, .6, .4, PAL.capLight); b(-70 + i * 10.8, -21, -0.4, 4, .6, .4, PAL.capLight); }
+  for (let i = 0; i < 26; i++) b((rnd(i * 3) - .5) * 150, (rnd(i * 5) - .5) * 34, -.5 - rnd(i) * 2, 3 + rnd(i * 7) * 9, 2 + rnd(i * 9) * 5, 1 + rnd(i * 2) * 3, PAL.cap[i % 4]);
+  // hangar mouth: frame, lit interior
+  b(0, 0, 18, 46, 26, 36, PAL.hangar.map(v => v * .5)); b(0, 0, 36, 44, 24, .5, PAL.hangar);
+  for (const s of [-1, 1]) b(s * 24, 0, -.8, 3, 28, 2, PAL.cap[3]); b(0, 13.8, -.8, 51, 2.6, 2, PAL.cap[3]); b(0, -13.8, -.8, 51, 2.6, 2, PAL.cap[3]);
+  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) b(s * 21.8, -10 + i * 2.6, 2 + i * 3, .4, .4, 2, PAL.capLight);
+}
+const cmdMesh = makeMesh(cmd);
+// interior stripping: the hangar is open space inside, so cut the hull block in front of it by drawing the mouth after
+const frig = new Geo(); { const FR = [HANGAR[0] - 520, HANGAR[1] + 90, HANGAR[2] - 180];
+  [[0, 0, 0, 40, 18, 260], [0, 14, -60, 26, 12, 90], [0, -10, 70, 70, 6, 60], [22, 0, -20, 8, 10, 160], [-22, 0, -20, 8, 10, 160]]
+    .forEach(([x, y, z, a, b2, c], i) => frig.box(FR[0] + x, FR[1] + y, FR[2] + z, a, b2, c, PAL.frig[i % 3]));
+  for (let i = 0; i < 8; i++) frig.box(FR[0] + (i % 2 ? 26 : -26), FR[1], FR[2] - 120 + i * 4, 1, 4, 1, PAL.engA); }
+// floating wreckage for depth
+for (let i = 0; i < 140; i++) { const tc = rnd(i * 2.9) * 14, h = hero(tc), c = [h.p[0] + (rnd(i * 3.3) - .5) * 160, h.p[1] + (rnd(i * 4.4) - .5) * 70, h.p[2] + (rnd(i * 5.5) - .5) * 160];
+  if (Math.hypot(...sub(c, h.p)) < 14) continue; const s = .4 + rnd(i) * 2.2; frig.box(...c, s, s * .4, s * 1.3, PAL.junk[i % 4]); }
+const frigMesh = makeMesh(frig);
+const S_OFF = 14;                                   // SPACEWAR III time = story time + 14
+const S_ARR = (T_ARRIVE - S_OFF);                   // reaches the door plane
+const S_SEAL = T_SEALED - S_OFF;
+const gapAt = s => doorGap(s + S_OFF);
+// approach: from where part III left him, a shallow dip so he lines up with the gap at the bottom of the door, level for the last 35 m
+const P0 = HE.p, FWD = HE.f, Y_IN = 1.0;            // ship centre 1.0 m above the opening's sill (the Lancer is 1.7 m tall)
+const G = [HANGAR[0], HANGAR[1] - 11 + Y_IN, HANGAR[2]], Q = [G[0] - FWD[0] * 35, G[1], G[2] - FWD[2] * 35];
+const LEG1 = Math.hypot(...sub(Q, P0));
+function spacePos(s) { const d = SPEED_END * s; return d < LEG1 ? lerp3(P0, Q, d / LEG1) : [Q[0] + FWD[0] * (d - LEG1), Q[1], Q[2] + FWD[2] * (d - LEG1)]; }
+function spaceShip(s) {
+  const p = spacePos(s), q = spacePos(s + .02), d = norm(sub(q, p)), yaw = Math.atan2(d[0], d[2]), pitch = Math.asin(d[1]);
+  const m = M(T(...p), RY(yaw), RX(-pitch), RZ(Math.sin(s * 3) * .04 * (1 - seg(s, 3.6, 4.3))));
+  return { p, m, f: [m[8], m[9], m[10]], up: [m[4], m[5], m[6]], right: [-m[0], -m[1], -m[2]] };
+}
+// gap check: top and bottom of the Lancer against the door edge and the sill when it crosses the door plane
+window.squeeze = () => ({ gapAtArrival: +gapAt(S_ARR).toFixed(2), sill: 0, shipBottom: +(Y_IN - .45).toFixed(2), shipTop: +(Y_IN + 1.3).toFixed(2),
+  clearanceTop: +(gapAt(S_ARR) - (Y_IN + 1.3)).toFixed(2), clearanceBottom: +(Y_IN - .45).toFixed(2), sealsAfterSec: +(S_SEAL - S_ARR).toFixed(2) });
+
+// ---------------------------------------------------------------- inside: ship braking (hangar coordinates: door plane z = 0, floor y = 0)
+const V_IN = SPEED_END, BRAKE = 30, T_STOP = V_IN / BRAKE, Z_STOP = V_IN * V_IN / (2 * BRAKE);
+function shipIn(s) {
+  const tau = s - S_ARR;
+  let z = tau < 0 ? V_IN * tau : tau < T_STOP ? V_IN * tau - BRAKE * tau * tau / 2 : Z_STOP;
+  const y = Y_IN + .15 * seg(s, S_ARR + .3, S_ARR + T_STOP), yaw = 12 * D * Math.sin(Math.PI * seg(s, S_ARR + .2, S_ARR + T_STOP)), pitch = -6 * D * Math.sin(Math.PI * seg(s, S_ARR, S_ARR + T_STOP));
+  const m = M(T(0, y, z), RY(yaw), RX(-pitch));
+  return { p: [0, y, z], m, braking: tau > 0 && tau < T_STOP };
+}
+const S_STOP = S_ARR + T_STOP;
+
+// ---------------------------------------------------------------- the hangar
+const IN = new Geo(), LG = new Geo(), SCR = new Geo();
+{ const b = (x, y, z, sx, sy, sz, col, opt) => (opt && opt.light ? (opt.light === 2 ? SCR : LG) : IN).box(x, y, z, sx, sy, sz, col, opt);
+  const grey = ["#4b4f56", "#454950", "#51565d", "#3f4349"].map(hexL), dark = hexL("#26292e"), steel = hexL("#6d737b"), yellow = hexL("#d1a02c"), warm = hexL("#ffd59a");
+  for (let x = -30; x < 30; x += 4) for (let z = 0; z < 118; z += 4) b(x + 2, -.25, z + 2, 3.95, .5, 3.95, grey[((x + z) / 4 & 3)]);
+  for (let z = 2; z < 116; z += 6) { b(-1.6, .01, z, .25, .02, 3, yellow); b(1.6, .01, z, .25, .02, 3, yellow); }
+  for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2; b(Math.cos(a) * 6, .012, Z_STOP + Math.sin(a) * 6, .9, .02, .3, yellow); }
+  // walls, ribs, light strips, ceiling, beams
+  for (const sx of [-1, 1]) { b(sx * 30.5, 13, 59, 1, 26, 118, grey[2]); for (let z = 3; z < 118; z += 6) b(sx * 29.6, 13, z, .8, 26, .8, dark);
+    for (let z = 6; z < 118; z += 12) b(sx * 29.9, 8, z, .2, .35, 7, warm, { light: 1 }); b(sx * 26, 14, 59, 1.2, .5, 118, steel); }
+  b(0, 13, 118.5, 62, 26, 1, grey[1]); b(0, 26.5, 59, 62, 1, 118, grey[3]);
+  for (let z = 4; z < 118; z += 8) { b(0, 25, z, 60, 1.2, .8, dark); b(0, 24.2, z + 4, 50, .25, .4, warm, { light: 1 }); }
+  // door wall with the opening (x ±23, y 0..22)
+  b(-26.75, 13, .3, 7.5, 26, .6, grey[0]); b(26.75, 13, .3, 7.5, 26, .6, grey[0]); b(0, 24.25, .3, 46, 4.5, .6, grey[0]);
+  for (const sx of [-1, 1]) for (let i = 0; i < 8; i++) b(sx * 23.4, 1 + i * 2.8, .9, .5, 1.2, .5, yellow);
+  // gantry crane
+  b(0, 20, 60, 56, 1.4, 2, steel); b(4, 18.5, 60, 1.2, 2, 1.2, dark); b(4, 14, 60, .12, 9, .12, dark); b(4, 9.3, 60, 1, .6, 1, yellow);
+  // cover and clutter
+  b(-3.5, 1.2, 82.5, 2.0, 2.4, 1.6, hexL("#6b6f63"), { ground: 1 }); b(-3.5, 1.2, 82.5, 2.04, .15, 1.64, yellow); b(-3.5, .4, 82.5, 2.04, .15, 1.64, yellow);
+  b(3.5, .65, 86.5, 2.6, 1.3, 1.0, dark, { ground: 1 }); b(3.5, 1.32, 86.6, 2.4, .05, .7, hexL("#3a7fb8")); b(3.5, 1.7, 87.0, 1.8, .9, .1, hexL("#4fa8e0"), { light: 2 });
+  b(6.6, .5, 93.8, 1.6, 1.0, 1.0, hexL("#8a4a2a"), { ground: 1 }); for (const x of [6.0, 7.2]) b(x, .1, 93.8, .2, .2, 1.05, dark);
+  for (const x of [-8.2, -6.8]) { b(x, 1.3, 96.0, 1.2, 2.6, 1.2, hexL("#9b2f25"), { ground: 1 }); b(x, 2.7, 96.0, .5, .3, .5, steel); b(x, 1.6, 96.0, 1.24, .12, 1.24, yellow); }
+  b(-12.2, 1.4, 99.4, .3, 2.8, 2.4, dark, { ground: 1 }); for (const z of [98.6, 99.4, 100.2]) b(-12.0, 1.5, z, .1, .12, .5, steel);
+  b(-3, 1.6, 104.5, 2.4, 3.2, .4, grey[2], { ground: 1 }); b(-3, 2.2, 104.3, 1.8, 1.2, .05, hexL("#4fa8e0"), { light: 2 });
+  for (let i = 0; i < 18; i++) { const x = -26 + rnd(i * 3.3) * 52, z = 20 + rnd(i * 5.1) * 95; if (Math.abs(x) < 9 && z < 100) continue; const s = .8 + rnd(i) * 1.1;
+    b(x, s / 2, z, s, s, s, hexL(["#6b6f63", "#5d6257", "#7a6a50"][i % 3]), { ground: 1 }); }
+  for (let i = 0; i < 10; i++) b(-28 + i * .6, .05, 40 + i * 4, .2, .1, 3.5, dark);
+}
+const inMesh = makeMesh(IN), lightMesh = makeMesh(LG), scrMesh = makeMesh(SCR);
+const PARKED = M(T(19, 1.3, 104), RY(200 * D));
+const COVER = { crates: [-3.5, 1.2, 82.5], console: [3.5, .65, 86.5], cart: [6.6, .5, 93.8], tanks: [-7.5, 1.3, 96.0] };
+
+// ---------------------------------------------------------------- people: the pilot and three mechanics
+const T_JUMP = 7.3;
+const TR = {
+  h: { x: [[0, 0], [T_JUMP, 0], [8.4, 2.2], [8.45, 2.2], [9.0, -3.8, "o"], [11.0, -3.8], [11.8, 3.4], [17, 3.4]],
+       z: [[0, Z_STOP + 1.1], [T_JUMP, Z_STOP + 1.1], [8.4, 78.8], [8.45, 78.8], [9.0, 80.6, "o"], [11.0, 80.6], [11.8, 84.6], [17, 84.6]],
+       hop: [[0, Y_IN + .15], [7.0, Y_IN + .15], [7.25, 1.6], [T_JUMP, 1.6], [7.75, 3.1, "o"], [8.4, 0, "i"], [17, 0]],
+       flip: [[0, 0], [17, 0]], roll: [[0, 0], [8.45, 0], [9.0, -360], [17, -360]],
+       yaw: [[0, 0], [T_JUMP, 0], [7.6, 22], [8.4, 12], [8.45, 0], [17, 0]],
+       drop: [[0, .3], [7.25, .1], [T_JUMP, .28], [7.36, .05], [8.4, .3], [8.45, .35], [9.0, .38], [9.6, .38], [9.68, .05], [10.42, .05], [10.52, .38], [11.0, .3],
+              [11.1, .12], [11.8, .15], [11.9, .4], [12.15, .4], [12.22, .05], [13.1, .05], [13.18, .44], [13.7, .44], [13.8, .05], [17, .05]],
+       bend: [[0, 10], [T_JUMP, 25], [7.4, -5], [8.4, 30], [9.0, 25], [9.68, 6], [10.5, 28], [11.1, 20], [11.8, 25], [12.22, 6], [13.18, 36], [13.7, 30], [13.8, 6], [17, 6]],
+       aim: [[0, 0], [7.52, 0], [7.6, 1], [8.0, 1], [8.3, 0], [9.62, 0], [9.7, 1], [10.42, 1], [10.48, 0], [12.16, 0], [12.24, 1], [13.1, 1], [13.15, 0], [13.75, 0], [13.82, 1], [17, 1]] },
+  a: { x: [[0, 10.5], [6.95, 10.5], [7.9, 6.9], [8.25, 6.6], [8.6, 6.0], [17, 6.0]], z: [[0, 93.5], [6.95, 93.5], [7.9, 93.0], [8.25, 93.0], [8.6, 95.6], [17, 95.6]],
+       hop: [[0, 0], [17, 0]], flip: [[0, 0], [17, 0]], roll: [[0, 0], [17, 0]],
+       yaw: [[0, 90], [5.0, 90], [5.4, 180], [6.95, 180], [7.05, 250], [7.9, 250], [8.25, 180], [17, 180]],
+       drop: [[0, .05], [8.6, .05], [8.7, .36], [8.8, .05], [9.05, .05], [9.15, .36], [10.5, .36], [10.58, .05], [11.3, .05], [11.38, .36], [13.05, .36], [13.12, .05], [13.42, .05], [13.5, .36], [14.3, .36], [14.38, .05], [17, .05]],
+       bend: [[0, 25], [5.0, 25], [5.4, 4], [6.95, 4], [7.1, 20], [8.6, 10], [17, 10]],
+       aim: [[0, 0], [8.62, 0], [8.72, 1], [9.08, 1], [9.15, 0], [10.52, 0], [10.6, 1], [11.32, 1], [11.38, 0], [13.06, 0], [13.14, 1], [13.42, 1], [13.48, 0], [14.32, 0], [14.4, 1], [17, 1]],
+       work: [[0, 1], [5.0, 1], [5.3, 0]], gun: 8.25 },
+  b: { x: [[0, -6.5], [6.95, -6.5], [7.95, -10.8], [8.5, -10.8], [9.3, -7.5], [17, -7.5]], z: [[0, 94.6], [6.95, 94.6], [7.95, 98.7], [8.5, 98.7], [9.3, 97.9], [17, 97.9]],
+       hop: [[0, 0], [17, 0]], flip: [[0, 0], [17, 0]], roll: [[0, 0], [17, 0]],
+       yaw: [[0, 200], [5.0, 200], [5.4, 180], [6.95, 180], [7.1, 312], [7.95, 312], [8.5, 260], [9.3, 180], [17, 180]],
+       drop: [[0, .3], [5.0, .3], [5.4, .05], [9.3, .05], [9.4, .38], [9.5, .05], [9.85, .05], [9.95, .38], [11.3, .38], [11.36, .05], [11.62, .05], [11.7, .38], [12.8, .38], [12.86, .05],
+              [13.08, .05], [13.15, .38], [14.1, .38], [14.16, .05], [17, .05]],
+       bend: [[0, 30], [5.0, 30], [5.4, 4], [7.1, 18], [9.3, 10], [17, 10]],
+       aim: [[0, 0], [9.42, 0], [9.5, 1], [9.84, 1], [9.9, 0], [11.3, 0], [11.36, 1], [11.62, 1], [11.68, 0], [12.8, 0], [12.86, 1], [13.06, 1], [13.12, 0], [14.1, 0], [14.16, 1], [17, 1]],
+       work: [[0, .6], [5.0, .6], [5.3, 0]], gun: 8.5 },
+  c: { x: [[0, 4.5], [6.95, 4.5], [7.9, 1.6], [17, 1.6]], z: [[0, 99.8], [6.95, 99.8], [7.9, 99.5], [17, 99.5]],
+       hop: [[0, 0], [17, 0]], flip: [[0, 0], [17, 0]], roll: [[0, 0], [17, 0]],
+       yaw: [[0, 160], [5.0, 160], [5.4, 180], [6.95, 180], [7.05, 272], [17, 272]],
+       drop: [[0, .05], [17, .05]], bend: [[0, 5], [7.05, 18], [17, 18]], aim: [[0, 0], [17, 0]], work: [[0, .8], [5.0, .8], [5.3, 0]], gun: 99 },
+};
+const STANCE = { h: { L: [.15, .17], R: [-.15, -.17] }, a: { L: [.15, .14], R: [-.15, -.14] }, b: { L: [.15, .14], R: [-.15, -.14] }, c: { L: [.14, .12], R: [-.14, -.12] } };
+const RIGID = { h: [[6.8, 9.02]], a: [], b: [], c: [] };
+const END = 16.0, CUT = 14.6;
+let T_HITC = 99;
+// ---------------------------------------------------------------- foot-planting simulation
+function rootOf(TR, t) { return { x: K(TR.x, t), z: K(TR.z, t), yaw: K(TR.yaw, t) * D }; }
+function homeOf(who, TR, side, t) {
+  const r = rootOf(TR, t), [lat, fwd] = STANCE[who][side], c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+  return [r.x + c * lat + s * fwd, r.z - s * lat + c * fwd];
+}
+function simulateFeet(who, TR) {
+  const DT = 1 / 240, N = Math.ceil((END + 1) / DT), rig = RIGID[who];
+  const out = { L: new Float32Array(N * 4), R: new Float32Array(N * 4), DT };
+  const st = {};
+  for (const side of ["L", "R"]) { const h = homeOf(who, TR, side, -.5); st[side] = { pos: h, step: null }; }
+  const isRigid = t => rig.some(([a, b]) => t >= a && t < b);
+  for (let i = 0; i < N; i++) {
+    const t = i * DT - .5 + .5; // sample from t = 0
+    const rigid = isRigid(t);
+    const r0 = rootOf(TR, t), r1 = rootOf(TR, t + .05), spd = Math.hypot(r1.x - r0.x, r1.z - r0.z) / .05;
+    for (const side of ["L", "R"]) {
+      const f = st[side], other = st[side === "L" ? "R" : "L"];
+      const home = homeOf(who, TR, side, t);
+      if (rigid) { f.pos = home; f.step = null; }
+      else if (f.step) {
+        if (t >= f.step.t1) { f.pos = f.step.to; f.step = null; }
+      } else if (!other.step && Math.hypot(home[0] - f.pos[0], home[1] - f.pos[1]) > .3) {
+        const dur = Math.max(.13, .3 - spd * .028);
+        const ahead = homeOf(who, TR, side, t + dur * .9);
+        f.step = { t0: t, t1: t + dur, from: f.pos, to: ahead, h: Math.min(.22, .08 + spd * .025) };
+      }
+      let x = f.pos[0], z = f.pos[1], y = 0, p = 0;
+      if (f.step) {
+        const q = (t - f.step.t0) / (f.step.t1 - f.step.t0), e = q * q * (3 - 2 * q);
+        x = lerp(f.step.from[0], f.step.to[0], e); z = lerp(f.step.from[1], f.step.to[1], e);
+        y = Math.sin(Math.PI * q) * f.step.h; p = -Math.sin(Math.PI * q) * .4;
+      }
+      out[side].set([x, y, z, p], i * 4);
+    }
+  }
+  return out;
+}
+function footAt(sim, side, t) {
+  const f = Math.max(0, t) / sim.DT, i = Math.min(Math.floor(f), sim.L.length / 4 - 2), k = f - i, a = sim[side];
+  return [0, 1, 2, 3].map(j => lerp(a[i * 4 + j], a[(i + 1) * 4 + j], k));
+}
+
+let SIM = { h: simulateFeet("h", TR.h), a: simulateFeet("a", TR.a), b: simulateFeet("b", TR.b), c: simulateFeet("c", TR.c) };
+const L1 = .36, L2 = .34, ANKLE = .09;
+function legIK(dy, dz) {
+  const d = Math.min(Math.hypot(dz, dy), L1 + L2 - 1e-3), a = Math.atan2(dz, -dy);
+  const alpha = Math.acos(Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2))));
+  return [a + alpha, knee];
+}
+function rigLegs(root, rootPos, yaw, sc, hipH, sim, t, part, col, air = 0, kick = 0) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (const [side, hx] of [["L", .13], ["R", -.13]]) {
+    const [fx, fy, fz, fp] = footAt(sim, side, t);
+    const wx = (fx - rootPos[0]) / sc, wz = (fz - rootPos[2]) / sc;
+    const lx = c * wx - s * wz, lz = s * wx + c * wz;
+    let dx = lx - hx, dy = (fy + ANKLE) / sc - hipH - rootPos[1] / sc, dz = lz;
+    if (side === "R" && kick > 0) { dx = lerp(dx, 0, kick); dy = lerp(dy, -.25, kick); dz = lerp(dz, .62, kick); }
+    // in the air the legs tuck up instead of reaching for the ground
+    if (air > 0) { dx = lerp(dx, 0, air); dy = lerp(dy, -.38, air); dz = lerp(dz, side === "L" ? .25 : -.05, air); }
+    const sideA = Math.atan2(dx, -dy), dyy = -Math.hypot(dx, dy);
+    const [thigh, knee] = legIK(dyy, dz);
+    const Lg = M(root, T(hx, hipH, 0), RZ(sideA), RX(-thigh));
+    part(Lg, 0, -L1 / 2, 0, .2, L1 + .04, .22, col.pants);
+    const Sh = M(Lg, T(0, -L1, 0), RX(knee));
+    part(Sh, 0, -L2 / 2, 0, .18, L2, .2, col.pants);
+    part(Sh, 0, -L2 * .45, 0, .21, .16, .23, col.boot);
+    if (air > .5 || (side === "R" && kick > .3)) part(M(Sh, T(0, -L2, 0), RX(-knee + thigh * 0)), 0, -.045, .06, .2, .1, .32, col.boot);
+    else part(M(T(fx, fy + ANKLE * sc, fz), RY(yaw), S(sc, sc, sc), RX(fp)), 0, -.045, .06, .2, .1, .32, col.boot);
+  }
+}
+
+const STY = {
+  h: { suit: hexL("#22304a"), armor: hexL("#d9dde2"), armor2: hexL("#2f6fd6"), helm: hexL("#9aa7b8"), visor: hexL("#6fe4ff"), pants: hexL("#22304a"), boot: hexL("#14161b"), gun: hexL("#d9dde2"), bolt: hexL("#ff4a3a") },
+  a: { suit: hexL("#d9772a"), skin: hexL("#c98d66"), cap: hexL("#2e3440"), pants: hexL("#c56b24"), boot: hexL("#2a2420"), belt: hexL("#44403c"), gun: hexL("#55595f"), bolt: hexL("#5dff7a") },
+  b: { suit: hexL("#d9772a"), skin: hexL("#8a5a3c"), cap: hexL("#3a2a22"), pants: hexL("#c56b24"), boot: hexL("#2a2420"), belt: hexL("#44403c"), gun: hexL("#55595f"), bolt: hexL("#5dff7a") },
+  c: { suit: hexL("#d9772a"), skin: hexL("#e0b090"), cap: hexL("#6b2a22"), pants: hexL("#c56b24"), boot: hexL("#2a2420"), belt: hexL("#44403c"), gun: hexL("#55595f"), bolt: hexL("#5dff7a") },
+};
+let SHOTS_READY = [];
+// where a character is aiming: the end point of its next shot, otherwise the enemy it watches
+function aimPoint(who, t) {
+  const next = SHOTS_READY.find(s => s.who === who && s.t0 >= t - .1 && s.t0 <= t + .7);
+  if (next) return next.end;
+  const k = who === "h" ? (t < 8.1 ? "c" : t < 11 ? "a" : "b") : "h";
+  return [K(TR[k].x, t), 1.2, K(TR[k].z, t)];
+}
+function person(who, t, list) {
+  const tr = TR[who], col = STY[who], isH = who === "h";
+  const add = (m, c, opt = {}) => list && list.push({ m, col: c, em: opt.em || 0, cast: opt.cast !== false });
+  const part = (base, x, y, z, sx, sy, sz, c, opt) => add(M(base, T(x, y, z), S(sx, sy, sz)), c, opt);
+  const k = n => K(tr[n], t);
+  const pos = [k("x"), k("hop"), k("z")], yaw = k("yaw") * D, flip = k("flip") * D, roll = k("roll") * D;
+  const breath = Math.sin(t * 2.6 + who.charCodeAt(0));
+  const hipH = .72 - k("drop");
+  const fallen = who === "c" && t > T_HITC;
+  const spinning = Math.abs(Math.sin(roll / 2)) + Math.abs(Math.sin(flip / 2));
+  const air = fallen ? 0 : Math.min(1, Math.max(seg(pos[1], .08, .3), spinning * 3));
+  const root = M(T(pos[0], pos[1], pos[2]), RY(yaw), T(0, hipH, 0), RX(flip), RZ(roll), T(0, -hipH, 0));
+  if (fallen) for (const hx of [.13, -.13]) { const Lg = M(root, T(hx, hipH, 0), RX(-(10 + hx * 40) * D));
+    part(Lg, 0, -L1 / 2, 0, .2, L1 + .04, .22, col.pants); part(Lg, 0, -L1 - L2 / 2, .02, .18, L2, .2, col.pants); part(Lg, 0, -L1 - L2 + .02, .08, .2, .1, .32, col.boot); }
+  else rigLegs(root, pos, yaw, 1, hipH, SIM[who], t, part, col, air);
+  // aim: turn the torso toward the aim point, raise the arm to its height
+  const ap = aimPoint(who, t), a = k("aim");
+  let ay = Math.atan2(ap[0] - pos[0], ap[2] - pos[2]) - yaw; while (ay > Math.PI) ay -= 2 * Math.PI; while (ay < -Math.PI) ay += 2 * Math.PI;
+  const twist = Math.max(-80, Math.min(80, ay / D)) * a, elev = Math.atan2(ap[1] - (pos[1] + 1.45 - k("drop")), Math.hypot(ap[0] - pos[0], ap[2] - pos[2])) / D;
+  const torso = M(root, T(0, hipH, 0), RX(k("bend") * D), RY(twist * D), T(0, breath * .006, 0));
+  const head = M(torso, T(0, .72, .02), RX(-elev * a * .5 * D));
+  if (isH) {
+    part(torso, 0, .4, 0, .46, .52, .27, col.suit); part(torso, 0, .5, .03, .5, .32, .3, col.armor); part(torso, 0, .52, .18, .24, .16, .02, col.armor2);
+    part(torso, 0, .08, 0, .4, .16, .26, hexL("#3a3f47")); part(torso, 0, .45, -.2, .34, .34, .12, col.armor);
+    part(head, 0, .22, 0, .44, .44, .44, col.helm); part(head, 0, .44, 0, .12, .06, .46, col.armor2);
+    part(head, 0, .25, .224, .36, .1, .01, col.visor, { em: 2.6, cast: false }); part(head, 0, .09, .2, .3, .1, .06, hexL("#3a3f47"));
+  } else {
+    part(torso, 0, .4, 0, .46, .52, .27, col.suit); part(torso, 0, .08, 0, .42, .14, .28, col.belt); part(torso, .14, .06, .15, .1, .12, .05, col.belt);
+    part(torso, 0, .5, .14, .2, .12, .01, hexL("#e8e8e8"));
+    part(head, 0, .2, 0, .4, .4, .4, col.skin); part(head, 0, .42, 0, .42, .1, .42, col.cap); part(head, 0, .38, .25, .38, .04, .14, col.cap);
+    for (const x of [-.09, .09]) part(head, x, .22, .201, .07, .06, .01, hexL("#1a1410"));
+  }
+  const work = tr.work ? k("work") * (.5 + .5 * Math.sin(t * 6)) : 0;
+  const run = Math.min(1, Math.hypot(K(tr.x, t + .03) - K(tr.x, t - .03), K(tr.z, t + .03) - K(tr.z, t - .03)) * 8), sw = Math.sin(t * 13) * 40 * run * (1 - a);
+  const hasGun = isH ? t > 7.45 : t > tr.gun;
+  const rS = lerp(hasGun ? 30 : 10 + sw + work * 110, 90 + elev, a), rE = lerp(hasGun ? 60 : 20 + work * 40, 4, a);
+  const armR = M(torso, T(-.29, .6, 0), RZ(-(lerp(5, -4, a)) * D), RX(-rS * D));
+  part(armR, 0, -.15, 0, .17, .32, .18, isH ? col.armor : col.suit);
+  const foreR = M(armR, T(0, -.3, 0), RX(-rE * D)); part(foreR, 0, -.13, 0, .15, .28, .16, isH ? col.suit : col.suit); part(foreR, 0, -.3, .01, .14, .1, .14, isH ? hexL("#3a3f47") : col.skin);
+  const lS = lerp(10 - sw + work * 90, isH ? 20 : 15, a), armL = M(torso, T(.29, .6, 0), RZ(10 * D), RX(-lS * D));
+  part(armL, 0, -.15, 0, .17, .32, .18, isH ? col.armor : col.suit);
+  const foreL = M(armL, T(0, -.3, 0), RX(-(20 + work * 30) * D)); part(foreL, 0, -.13, 0, .15, .28, .16, col.suit); part(foreL, 0, -.3, .01, .14, .1, .14, isH ? hexL("#3a3f47") : col.skin);
+  const gun = M(foreR, T(0, -.31, .02), RX(90 * D));
+  if (hasGun) { part(gun, 0, .03, .1, .07, .1, .36, col.gun); part(gun, 0, -.06, -.02, .06, .14, .07, hexL("#2a2c30")); part(gun, 0, .03, .29, .05, .05, .04, col.bolt, { em: 2.5, cast: false }); }
+  else if (tr.work) part(foreR, 0, -.4, .05, .05, .22, .05, hexL("#8a8f96")); // a wrench
+  return { pos, gun, muzzle: xform(gun, [0, .03, .32]), chest: xform(torso, [0, .45, 0]), head: xform(head, [0, .22, 0]), root };
+}
+
+// ---------------------------------------------------------------- shots (who, when, where it lands); "C" = the hit on the third mechanic
+const BOLT_SPEED = 48;
+const SHOT_LIST = [
+  ["h", 7.62, "C"], ["h", 7.86, [7.6, 0, 92.4]],
+  ["a", 8.85, [-3.0, 1.6, 83.32]], ["b", 9.55, [-4.1, 2.0, 83.32]],
+  ["h", 9.78, [6.4, .8, 93.28]], ["h", 10.02, [-7.3, 1.5, 95.38]], ["h", 10.26, [6.9, 1.0, 93.28]],
+  ["a", 10.66, [-3.3, 2.41, 82.6]], ["a", 11.42, [1.2, 0, 83.6]], ["b", 11.48, [-.6, 1.4, 74.0]],
+  ["h", 12.28, [-7.0, 1.0, 95.38]], ["h", 12.52, [-8.2, 2.1, 95.38]], ["h", 12.76, [6.2, .6, 93.28]],
+  ["b", 12.92, [3.3, 1.31, 86.9]], ["a", 13.18, [-.9, 2.5, 74.4]],
+  ["h", 13.86, [6.5, 1.0, 93.28]], ["h", 14.1, [-7.6, 1.8, 95.38]], ["b", 14.22, [3.0, 1.0, 87.02]], ["a", 14.42, [4.2, .9, 87.02]],
+];
+const SHOTS = [];
+for (const [who, t0, to] of SHOT_LIST) {
+  const from = person(who, t0, null).muzzle; let end = to, kind = "spark";
+  if (to === "C") { kind = "hit"; let tt = t0 + .3; for (let i = 0; i < 4; i++) { end = person("c", tt, null).chest; tt = t0 + Math.hypot(...sub(end, from)) / BOLT_SPEED; } }
+  const t1 = t0 + Math.hypot(...sub(end, from)) / BOLT_SPEED;
+  SHOTS.push({ who, t0, t1, from, end, kind, col: STY[who].bolt });
+  if (kind === "hit") T_HITC = t1;
+}
+SHOTS_READY = SHOTS;
+// the third mechanic falls back when hit
+TR.c.flip = [[0, 0], [T_HITC, 0], [T_HITC + .55, -90, "i"], [17, -90]];
+TR.c.hop = [[0, 0], [T_HITC, 0], [T_HITC + .55, -.52, "i"], [17, -.52]];
+TR.c.x = [...TR.c.x.filter(k => k[0] < T_HITC), [T_HITC, K(TR.c.x, T_HITC)], [T_HITC + .5, K(TR.c.x, T_HITC) + .1], [17, K(TR.c.x, T_HITC) + .1]];
+TR.c.z = [...TR.c.z.filter(k => k[0] < T_HITC), [T_HITC, K(TR.c.z, T_HITC)], [T_HITC + .5, K(TR.c.z, T_HITC) + .6, "o"], [17, K(TR.c.z, T_HITC) + .6]];
+RIGID.c = [[T_HITC, 99]]; SIM.c = simulateFeet("c", TR.c);
+const boltAt = (b, t) => { const p = (t - b.t0) / (b.t1 - b.t0); return p < 0 || p > 1 ? null : lerp3(b.from, b.end, p); };
+window.checkShots = () => SHOTS.map(b => { let md = 9;
+  for (let t = b.t0 + .02; t < b.t1; t += .004) { const p = boltAt(b, t); if (!p) continue;
+    for (const w of ["h", "a", "b", "c"]) { if (w === b.who || (b.kind === "hit" && w === "c")) continue; const f = person(w, t, null), a = [f.pos[0], f.pos[1] + .1, f.pos[2]], h = f.head;
+      const ab = sub(h, a), ap = sub(p, a), u = Math.max(0, Math.min(1, dot(ap, ab) / dot(ab, ab))); md = Math.min(md, Math.hypot(...sub(p, [a[0] + ab[0] * u, a[1] + ab[1] * u, a[2] + ab[2] * u])) - .25); } }
+  return { who: b.who, t: b.t0, kind: b.kind, clearance: +md.toFixed(2) }; });
+const NEAR = SHOTS.find(b => b.who === "a" && Math.abs(b.t0 - 13.18) < .01);
+const T_NEAR = NEAR ? (NEAR.t0 + NEAR.t1) / 2 + .05 : 13.4;
+
+// ---------------------------------------------------------------- slow motion
+const SLOW = [[4.32, 4.78, .2], [7.6, 8.0, .3], [T_HITC - .05, T_HITC + .25, .35], [T_NEAR - .15, T_NEAR + .15, .3]];
+function rate(t) { for (const [a, b, r] of SLOW) if (t >= a && t < b) return r; return 1; }
+const REAL = []; { let r = 0; for (let i = 0; i <= Math.ceil(END * 1000); i++) { REAL.push(r); r += .001 / rate(i / 1000); } }
+function realOf(st) { const i = Math.max(0, Math.min(REAL.length - 1, Math.round(st * 1000))); return REAL[i]; }
+
+// ---------------------------------------------------------------- distant battle seen during the approach
+const FAR = [];
+for (let i = 0; FAR.length < 14 && i < 200; i++) { const s0 = rnd(i * 1.7) * 4, base = spacePos(s0), off = [(rnd(i * 2.3) - .5) * 220, (rnd(i * 3.1) - .5) * 90, (rnd(i * 4.9) - .5) * 220];
+  const c = [base[0] + off[0], base[1] + off[1], base[2] + off[2]]; if (Math.hypot(...off) < 45) continue;
+  const yaw0 = rnd(i * 5.3) * 6.283, v = 35 + rnd(i * 6.7) * 15, seed = i * 13;
+  FAR.push({ team: i % 2 ? "b" : "a", path: integrate(t => ({ v, yaw: (rnd(seed + Math.floor((t + 5) / 1.5)) - .5) * 60, pitch: 0 }), { p: [c[0] - Math.sin(yaw0) * v * (s0 + 2), c[1], c[2] - Math.cos(yaw0) * v * (s0 + 2)], yaw: yaw0, pitch: 0 }) }); }
+
+// ---------------------------------------------------------------- camera
+function camAt(t) {
+  if (t < 2.4) { const s = spaceShip(t), sl = spaceShip(t - .15); return { space: 1, eye: [s.p[0] - sl.f[0] * 10 + 1.6 * sl.right[0], s.p[1] + 3.8, s.p[2] - sl.f[2] * 10 + 1.6 * sl.right[2]], target: [HANGAR[0], HANGAR[1] - 2, HANGAR[2]], fov: 46, focus: 10, dof: .04 }; }
+  if (t < 4.28) { const s = spaceShip(t), r = HE.right; return { space: 1, eye: [G[0] + r[0] * 4.5 - FWD[0] * 48, G[1] + 2.2, G[2] + r[2] * 4.5 - FWD[2] * 48], target: lerp3(lerp3(s.p, [G[0], G[1] + 3, G[2]], .15), [G[0], G[1] + 3, G[2]], seg(t, 3.72, 3.98)), fov: 52, focus: 30, dof: .03 }; }
+  if (t < 5.0) return { eye: [8.5, 2.6, 15], target: [0, 1.3, 0], fov: 50, focus: 15, dof: .1 };
+  if (t < 6.85) return { eye: [11, 6.5, 108], target: [0, 2.2, 45], fov: 46, focus: 40, dof: .05 };
+  if (t < 7.45) return { eye: [3.6, 3.1, Z_STOP + 4.6], target: [0, 1.9, Z_STOP + 1.0], fov: 46, focus: 5, dof: .2 };
+  if (t < 8.55) { const h = person("h", Math.min(t, 8.3), null).pos; return { eye: [h[0] + 2.6, h[1] + 1.5, h[2] - 2.8], target: [h[0] - .8, h[1] + 1.0, h[2] + 8], fov: 52, focus: 4, dof: .12 }; }
+  if (t < 10.2) return { eye: [9.2, 2.0, 99.6], target: [-1, 1.2, 84], fov: 50, focus: 16, dof: .1 };
+  if (t < 12.4) return { eye: [-14, 3.6, 87], target: [1, 1.0, 90], fov: 50, focus: 15, dof: .05 };
+  const h = person("h", t, null).pos; return { eye: [h[0] + 1.4, 2.3, h[2] - 2.9], target: [-2, 1.1, 96], fov: 50, focus: 4.5, dof: .15 };
+}
+const FLASHES = [[S_SEAL, .15], [T_HITC, .15]];
+function flashAt(t) { let f = 0; for (const [t0, a] of FLASHES) { const d = t - t0; if (d >= 0 && d < .3) f = Math.max(f, a * (1 - d / .3)); } return f; }
+function shakeAt(t) { let a = 0; for (const [t0, amp] of [[S_SEAL, .25], [S_ARR, .1]]) { const d = t - t0; if (d >= 0 && d < .8) a += amp * Math.exp(-d * 5); } return [Math.sin(t * 91) * a, Math.sin(t * 77 + 1) * a * .7, 0]; }
+
+// ---------------------------------------------------------------- render
+// ---------------------------------------------------------------- render targets
+let W = 0, Hh = 0, rt = null;
+function tex(w, h, internal, format, type, filter) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function fboFor(colorTex, depthTex) {
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  if (colorTex) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colorTex, 0);
+  if (depthTex) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTex, 0);
+  return f;
+}
+const CFMT = HDR ? [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT] : [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
+function colorTex(w, h) { return tex(w, h, CFMT[0], CFMT[1], CFMT[2], gl.LINEAR); }
+const SHADOW = 2048;
+const shadowTex = tex(SHADOW, SHADOW, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+const shadowFbo = fboFor(null, shadowTex);
+gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+function setupTargets() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const w = Math.max(2, Math.floor(innerWidth * dpr)), h = Math.max(2, Math.floor(innerHeight * dpr));
+  if (w === W && h === Hh) return;
+  W = w; Hh = h; canvas.width = w; canvas.height = h;
+  const r = { levels: [] };
+  const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+  r.msFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, r.msFbo);
+  const cRB = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, cRB);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, CFMT[0], w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, cRB);
+  const dRB = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, dRB);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, dRB);
+  r.ms = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  r.sceneTex = colorTex(w, h);
+  r.depthTex = tex(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST);
+  r.sceneFbo = fboFor(r.sceneTex, r.depthTex);
+  let lw = w, lh = h;
+  for (let i = 1; i <= 6; i++) {
+    lw = Math.max(1, lw >> 1); lh = Math.max(1, lh >> 1);
+    const plain = colorTex(lw, lh), bloom = colorTex(lw, lh), up = colorTex(lw, lh);
+    r.levels[i] = { w: lw, h: lh, plain, plainF: fboFor(plain), bloom, bloomF: fboFor(bloom), up, upF: fboFor(up) };
+  }
+  r.rays = colorTex(r.levels[2].w, r.levels[2].h); r.raysF = fboFor(r.rays);
+  rt = r;
+}
+
+
+const LIGHT_S = norm([.6, .35, -.4]), LIGHT_COL_S = hexL("#fff1dc").map(c => c * 2.0);
+const CORE = [LIGHT_S[0] * 900, LIGHT_S[1] * 900, LIGHT_S[2] * 900];
+const LIGHT_I = norm([.25, 1, .15]), LIGHT_COL_I = hexL("#ffe2b8").map(c => c * 1.3);
+const dynVao = gl.createVertexArray(); gl.bindVertexArray(dynVao);
+const dynBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
+for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12); }
+gl.bindVertexArray(null);
+function drawObj(mesh, m, tint, em, alpha = 1, fogMul = 1) { const u = sceneP.u; gl.uniformMatrix4fv(u.uM, false, m); gl.uniform3fv(u.uTint, tint);
+  gl.uniform1f(u.uEm, em); gl.uniform1f(u.uAlpha, alpha); gl.uniform1f(u.uFogMul, fogMul); gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count); }
+function fsq(prog, fbo, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, w, h); gl.useProgram(prog.p); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+function bindTex(prog, name, unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(prog.u[name], unit); }
+function between(a, b, w, h) { const d = sub(b, a), L = Math.hypot(...d) || 1e-4, n = [d[0] / L, d[1] / L, d[2] / L];
+  return M(T(...lerp3(a, b, .5)), RY(Math.atan2(n[0], n[2])), RX(-Math.asin(Math.max(-1, Math.min(1, n[1])))), S(w, h, L)); }
+function ribbonDraw(list, eye) { const data = [];
+  for (const [pts, width, col] of list) for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], d = norm(sub(b, a)), side = norm(cross(d, norm(sub(eye, a))));
+    const w0 = width * (1 - i / pts.length), w1 = width * (1 - (i + 1) / pts.length), c0 = col.map(v => v * (1 - i / pts.length)), c1 = col.map(v => v * (1 - (i + 1) / pts.length));
+    const q = (p, s, w) => [p[0] + side[0] * s * w, p[1] + side[1] * s * w, p[2] + side[2] * s * w], v = (p, c) => data.push(p[0], p[1], p[2], 0, 1, 0, c[0], c[1], c[2], 1, 0, 0);
+    v(q(a, -1, w0), c0); v(q(a, 1, w0), c0); v(q(b, 1, w1), c1); v(q(a, -1, w0), c0); v(q(b, 1, w1), c1); v(q(b, -1, w1), c1); }
+  if (!data.length) return; gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+  drawObj({ vao: dynVao, count: data.length / 12 }, ident(), [1, 1, 1], 3, .9, 0); }
+function drawShip(parts, m, canopy = 0) { for (const pt of parts) { let mm = mul(m, pt.m);
+  if (canopy && pt.col === PAL.glass) mm = M(m, T(0, .62, .4), RX(-canopy * 65 * D), T(0, -.62, -.4), pt.m); drawObj(cube, mm, pt.col, pt.em, 1, 0); } }
+let doorEl = null;
+function setOpacity(id, v) { document.getElementById(id).style.opacity = Math.round(v * 100) / 100; }
+function sky(VP, eye, L, LC, t) { gl.depthMask(false); gl.useProgram(skyP.p); const su = skyP.u;
+  gl.uniformMatrix4fv(su.uInvVP, false, invert(VP)); gl.uniform3fv(su.uCam, eye); gl.uniform3fv(su.uLightDir, L); gl.uniform3fv(su.uLightCol, LC);
+  gl.uniform3fv(su.uFogCol, [0, 0, 0]); gl.uniform3fv(su.uCorePos, [0, 0, 0]); gl.uniform1f(su.uCoreGlow, 0); gl.uniform1f(su.uTime, t);
+  gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthMask(true); }
+function sceneUniforms(VP, LVP, eye, L, LC, t, fog, shadowOn) { const u = sceneP.u; gl.useProgram(sceneP.p);
+  gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uLightVP, false, LVP); gl.uniform1f(u.uTime, t); gl.uniform3fv(u.uCam, eye);
+  gl.uniform3fv(u.uLightDir, L); gl.uniform3fv(u.uLightCol, LC); gl.uniform3fv(u.uFogCol, hexL("#3a3026").map(v => v * .4)); gl.uniform3fv(u.uCorePos, [0, 0, 0]);
+  gl.uniform1f(u.uFogDens, fog); gl.uniform1f(u.uFogFall, 0); gl.uniform1f(u.uCoreGlow, 0); gl.uniform1f(u.uRune, 9999); gl.uniform1f(u.uRuneMul, 1); gl.uniform1f(u.uShadowOn, shadowOn);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.uniform1i(u.uShadow, 0); return u; }
+function render(t) {
+  setupTargets();
+  const cam0 = camAt(t), sh = shakeAt(t), cam = { ...cam0, eye: [cam0.eye[0] + sh[0], cam0.eye[1] + sh[1], cam0.eye[2] + sh[2]] };
+  const aspect = W / Hh, VP = mul(perspective(cam.fov * D, aspect, .1, 6000), lookAt(cam.eye, cam.target, [0, 1, 0]));
+  const one = [1, 1, 1];
+  if (cam.space) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ms ? rt.msFbo : rt.sceneFbo); gl.viewport(0, 0, W, Hh); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT); sky(VP, cam.eye, LIGHT_S, LIGHT_COL_S, t);
+    const u = sceneUniforms(VP, ident(), cam.eye, LIGHT_S, LIGHT_COL_S, t, 0, 0);
+    gl.uniform3fv(u.uAmbTop, [.05, .06, .1]); gl.uniform3fv(u.uAmbBot, [.03, .025, .04]);
+    const s = spaceShip(t);
+    gl.uniform3fv(u.uPointPos, [0, -9999, 0]); gl.uniform3fv(u.uPointCol, [0, 0, 0]); gl.uniform3fv(u.uPoint2Pos, xform(s.m, [0, 0, -4.2])); gl.uniform3fv(u.uPoint2Col, [.4, 1.0, 1.6]);
+    gl.uniform3fv(u.uPoint3Pos, xform(CMD, [0, -6, 20])); gl.uniform3fv(u.uPoint3Col, [90, 60, 22]); gl.uniform3fv(u.uPoint4Pos, [0, -9999, 0]); gl.uniform3fv(u.uPoint4Col, [0, 0, 0]);
+    drawObj(cmdMesh, CMD, one, 0, 1, 0); drawObj(frigMesh, ident(), one, 0, 1, 0);
+    { const gap = gapAt(t), hDoor = H0 + 2 - gap; drawObj(cube, M(CMD, T(0, 12 - hDoor / 2 + 1, -.2), S(48, hDoor, 1.4)), PAL.cap[2], 0, 1, 0);
+      drawObj(cube, M(CMD, T(0, 12 - hDoor + 1.1, -1.0), S(46, .4, .2)), hexL("#ff4a2a"), 5 * (.6 + .4 * Math.sin(t * 8)), 1, 0); }
+    drawShip(LANCER, s.m);
+    for (const f of FAR) { const q = sampleAt(f.path, t); drawShip(f.team === "a" ? LANCER : MARAUDER, frameOf(q.p, q).m); }
+    gl.enable(gl.BLEND); gl.depthMask(false); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    const rib = []; for (const e of ENG.a) { const pts = []; for (let k = 0; k < 12; k++) pts.push(xform(spaceShip(t - k * .015).m, [e[0], e[1], e[2] - .2])); rib.push([pts, .4, PAL.engA.map(v => v * .6)]); }
+    for (const f of FAR) for (const e of (f.team === "a" ? ENG.a : ENG.b)) { const pts = []; for (let k = 0; k < 12; k++) { const q = sampleAt(f.path, t - k * .03); pts.push(xform(frameOf(q.p, q).m, e)); } rib.push([pts, .3, (f.team === "a" ? PAL.engA : PAL.engB).map(v => v * .4)]); }
+    ribbonDraw(rib, cam.eye);
+    { const gap = gapAt(t); if (gap > .2) drawObj(cube, M(CMD, T(0, -11 + gap / 2, -2.5), S(46, gap, .2)), PAL.hangar, .3, .35, 0); }
+    // distant battle flashes
+    for (let i = 0; i < 6; i++) { const te = .4 + i * .7, d = t - te; if (d < 0 || d > 1) continue; const c = [P0[0] + (rnd(i * 3) - .5) * 300, P0[1] + (rnd(i * 5) - .5) * 80, P0[2] + FWD[2] * 150 + (rnd(i * 7) - .5) * 200];
+      drawObj(cube, M(T(...c), S(4 + d * 8, 4 + d * 8, 4 + d * 8)), hexL("#ffb347"), 3 * (1 - d), (1 - d) * .7, 0); }
+    gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+  } else {
+    // ---- inside the hangar
+    const parts = [], people = {};
+    const sh2 = shipIn(t), canopy = seg(t, 6.85, 7.15);
+    for (const w of ["h", "a", "b", "c"]) { if (w === "h" && t < 7.0) continue; people[w] = person(w, t, parts); }
+    const LC = [0, 0, 86], LVP = mul(ortho(-34, 34, -34, 34, 1, 120), lookAt([LC[0] + LIGHT_I[0] * 60, LIGHT_I[1] * 60, LC[2] + LIGHT_I[2] * 60], LC, [0, 0, 1]));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo); gl.viewport(0, 0, SHADOW, SHADOW); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+    gl.useProgram(depthP.p); gl.uniformMatrix4fv(depthP.u.uLightVP, false, LVP);
+    const dObj = (mesh, m) => { gl.uniformMatrix4fv(depthP.u.uM, false, m); gl.bindVertexArray(mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, mesh.count); };
+    for (const p of parts) if (p.cast) dObj(cube, p.m);
+    for (const pt of LANCER) dObj(cube, mul(sh2.m, pt.m)); for (const pt of MARAUDER) dObj(cube, mul(PARKED, pt.m));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ms ? rt.msFbo : rt.sceneFbo); gl.viewport(0, 0, W, Hh); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    sky(VP, cam.eye, LIGHT_S, LIGHT_COL_S, t);
+    const u = sceneUniforms(VP, LVP, cam.eye, LIGHT_I, LIGHT_COL_I, t, .006, 1);
+    gl.uniform3fv(u.uAmbTop, [.3, .29, .27]); gl.uniform3fv(u.uAmbBot, [.1, .095, .09]);
+    let flash = { p: [0, -999, 0], c: [0, 0, 0] };
+    for (const b of SHOTS) { const dm = t - b.t0; if (dm >= 0 && dm < .1) flash = { p: b.from, c: b.col.map(v => v * 4 * (1 - dm / .1)) }; const di = t - b.t1; if (di >= 0 && di < .15) flash = { p: b.end, c: b.col.map(v => v * 4 * (1 - di / .15)) }; }
+    gl.uniform3fv(u.uPointPos, flash.p); gl.uniform3fv(u.uPointCol, flash.c);
+    const alarm = t > 4.3 ? .5 + .5 * Math.sin(t * 6) : 0;
+    gl.uniform3fv(u.uPoint2Pos, [0, 14, 30]); gl.uniform3fv(u.uPoint2Col, [9 * alarm + 2, 1.2 * alarm + 1.6, .6 * alarm + 1.0]);
+    gl.uniform3fv(u.uPoint3Pos, xform(sh2.m, [0, 0, -4.2])); gl.uniform3fv(u.uPoint3Col, sh2.braking ? [.4, 1, 1.6] : [.15, .35, .55]);
+    gl.uniform3fv(u.uPoint4Pos, [0, 12, 95]); gl.uniform3fv(u.uPoint4Col, [14, 11, 8]);
+    drawObj(inMesh, ident(), one, 0); drawObj(lightMesh, ident(), one, 1.5); drawObj(scrMesh, ident(), one, .45);
+    { const gap = gapAt(t), hDoor = 22 - gap; if (hDoor > .01) { drawObj(cube, M(T(0, gap + hDoor / 2, .9), S(46.2, hDoor, .8)), hexL("#5a5f66"), 0);
+      drawObj(cube, M(T(0, gap + .15, .45), S(46, .3, .1)), hexL("#ff4a2a"), 4 * (.6 + .4 * Math.sin(t * 8))); } }
+    drawShip(LANCER, sh2.m, canopy); for (const pt of MARAUDER) drawObj(cube, mul(PARKED, pt.m), pt.col, pt.em > 3 ? .15 : pt.em, 1, 0);
+    for (const p of parts) drawObj(cube, p.m, p.col, p.em);
+    // weapons waiting on the cart and the rack until someone takes them
+    if (t < TR.a.gun) drawObj(cube, M(T(6.7, 1.06, 93.7), RY(.4), S(.07, .1, .36)), STY.a.gun, 0);
+    if (t < TR.b.gun) drawObj(cube, M(T(-11.9, 1.5, 99.4), S(.07, .1, .36)), STY.b.gun, 0);
+    gl.enable(gl.BLEND); gl.depthMask(false); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    // engine trails while it flies in, braking flares, the seal
+    const rib = []; if (t < S_STOP) for (const e of ENG.a) { const pts = []; for (let k = 0; k < 12; k++) pts.push(xform(shipIn(t - k * .015).m, [e[0], e[1], e[2] - .2])); rib.push([pts, .4, PAL.engA.map(v => v * .5)]); }
+    ribbonDraw(rib, cam.eye);
+    if (sh2.braking) for (const sx of [-1.2, 1.2]) { const p = xform(sh2.m, [sx, -.1, 2.6]), f = [sh2.m[8], sh2.m[9], sh2.m[10]];
+      for (let k = 0; k < 6; k++) { const q = [p[0] + f[0] * k * .5, p[1] + f[1] * k * .5, p[2] + f[2] * k * .5]; const s = .35 + k * .12; drawObj(cube, M(T(...q), RY(k + t * 30), S(s, s, s)), PAL.engA, 3, .5 * (1 - k / 6)); } }
+    if (t > S_SEAL && t < S_SEAL + 1.5) { const d = t - S_SEAL; for (let i = 0; i < 30; i++) { const x = -22 + i * 1.5; drawObj(cube, M(T(x, .3 + d * 1.2, 1.5 + d * 2.5 * rnd(i)), S(.6 + d, .6 + d, .6 + d)), hexL("#8d8478"), 0, .3 * (1 - d / 1.5)); } }
+    // bolts
+    for (const b of SHOTS) { const p = boltAt(b, t); if (!p) continue; const back = lerp3(b.from, b.end, Math.max(0, (t - .03 - b.t0) / (b.t1 - b.t0)));
+      drawObj(cube, between(back, p, .05, .05), b.col.map(v => v * .5 + .5), 6, 1); drawObj(cube, between(back, p, .14, .14), b.col, 3, .35); }
+    for (const b of SHOTS) { const d = t - b.t0; if (d >= 0 && d < .07) { const k = 1 - d / .07; drawObj(cube, M(T(...b.from), S(.2 * k, .2 * k, .2 * k)), b.col.map(v => v * .5 + .5), 8, k); }
+      const di = t - b.t1; if (di >= 0 && di < .45) for (let i = 0; i < 12; i++) { const a = norm([rnd(i * 3.1 + b.t0) - .5, rnd(i * 5.7 + b.t0) - .1, rnd(i * 7.9 + b.t0) - .5]);
+        drawObj(cube, M(T(b.end[0] + a[0] * di * 3.5, Math.max(.02, b.end[1] + a[1] * di * 3.5 - 4 * di * di), b.end[2] + a[2] * di * 3.5), S(.04, .04, .04)), b.kind === "hit" ? hexL("#ffd0a0") : b.col, 5, 1 - di / .45); } }
+    // the downed mechanic: stun crackle
+    if (people.c && t > T_HITC && t < T_HITC + 2.2) { const k = 1 - (t - T_HITC) / 2.2;
+      for (let r = 0; r < 3; r++) { const y = .2 + r * .4, ph = frac(t * 3 + r * .3), R = .35 + ph * .25;
+        for (let i = 0; i < 14; i++) { if (rnd(i + r * 20 + Math.floor(t * 30)) < .35) continue; const a = i / 14 * 6.283, c = xform(people.c.root, [Math.cos(a) * R, y + .3, Math.sin(a) * R]);
+          drawObj(cube, M(T(...c), RY(-a), S(.03, .03, .14)), hexL("#9fe6ff"), 6, k * (1 - ph)); } } }
+    gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+  }
+  if (rt.ms) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.msFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.sceneFbo);
+    gl.blitFramebuffer(0, 0, W, Hh, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+  }
+  const L = rt.levels;
+  let src = rt.sceneTex, sw0 = W, sh0 = Hh;
+  for (let i = 1; i <= 2; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, 0);
+    fsq(downP, L[i].plainF, L[i].w, L[i].h); src = L[i].plain; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  src = L[1].plain; sw0 = L[1].w; sh0 = L[1].h;
+  for (let i = 2; i <= 6; i++) {
+    gl.useProgram(downP.p); bindTex(downP, "uSrc", 0, src);
+    gl.uniform2f(downP.u.uTexel, 1 / sw0, 1 / sh0); gl.uniform1f(downP.u.uThr, i === 2 ? (HDR ? 1.1 : .75) : 0);
+    fsq(downP, L[i].bloomF, L[i].w, L[i].h); src = L[i].bloom; sw0 = L[i].w; sh0 = L[i].h;
+  }
+  let upSrc = L[6].bloom;
+  for (let i = 5; i >= 2; i--) {
+    gl.useProgram(upP.p); bindTex(upP, "uSrc", 0, upSrc); bindTex(upP, "uAdd", 1, L[i].bloom);
+    gl.uniform2f(upP.u.uTexel, 1 / L[i + 1].w, 1 / L[i + 1].h);
+    fsq(upP, L[i].upF, L[i].w, L[i].h); upSrc = L[i].up;
+  }
+  const cp = xform(VP, CORE), cw = VP[3] * CORE[0] + VP[7] * CORE[1] + VP[11] * CORE[2] + VP[15];
+  gl.useProgram(raysP.p); bindTex(raysP, "uSrc", 0, L[2].bloom);
+  gl.uniform2f(raysP.u.uLightUv, (cp[0] / cw) * .5 + .5, (cp[1] / cw) * .5 + .5);
+  fsq(raysP, rt.raysF, L[2].w, L[2].h);
+  gl.useProgram(compP.p);
+  bindTex(compP, "uScene", 0, rt.sceneTex); bindTex(compP, "uDepth", 1, rt.depthTex);
+  bindTex(compP, "uBlur", 2, L[2].plain); bindTex(compP, "uBloom", 3, L[2].up); bindTex(compP, "uRays", 4, rt.rays);
+  const cu = compP.u;
+  gl.uniform1f(cu.uExposure, (cam.space ? 1.1 : 1.12) + flashAt(t) * 1.5); gl.uniform1f(cu.uFocus, cam.focus); gl.uniform1f(cu.uDof, cam.dof);
+  gl.uniform1f(cu.uNear, .1); gl.uniform1f(cu.uFar, 6000); gl.uniform1f(cu.uTime, t);
+  gl.uniform1f(cu.uFade, Math.min(seg(t, 0, .4), 1 - seg(t, CUT - .6, CUT)));
+  gl.uniform1f(cu.uRaysAmt, cw > 0 && cam.space ? .25 : 0); gl.uniform1f(cu.uBloomAmt, .6);
+  gl.uniform2f(cu.uRes, W, Hh);
+  const visible = aspect > 1.2 ? Math.min(1, aspect / 2.2) : 1;
+  gl.uniform1f(cu.uBars, (1 - visible) / 2);
+  fsq(compP, null, W, Hh);
+
+  setOpacity("title", Math.min(seg(t, .2, .7), 1 - seg(t, 1.5, 2.1)));
+  setOpacity("tbc", t > CUT - .05 ? Math.min(seg(t, CUT - .05, CUT + .5), 1 - seg(t, END - .4, END - .05)) : 0);
+  if (!doorEl) doorEl = document.getElementById("door");
+  const showDoor = t > 2.15 && t < 4.25;
+  doorEl.style.display = showDoor ? "block" : "none";
+  if (showDoor) { const s = spaceShip(t), dist = Math.max(0, SPEED_END * (S_ARR - t)), gap = gapAt(t), pct = Math.round(100 * gap / H0), closeIn = S_SEAL - t;
+    doorEl.innerHTML = `<b>HANGAR DOOR</b> <span class="bar"><i style="width:${pct}%"></i></span> ${pct}% open &nbsp; gap ${gap.toFixed(1)} m<br>` +
+      `DOOR SEALS IN <b>${closeIn.toFixed(1)} s</b> &nbsp;·&nbsp; YOUR ETA <b style="color:#7dff8a">${(dist / SPEED_END).toFixed(1)} s</b> &nbsp; ${Math.round(dist)} m · ${SPEED_END} m/s` +
+      (t > 2.4 ? `<br><b style="color:#ffd27a">ALIGN WITH GAP · CLEARANCE ${(gapAt(S_ARR) - (Y_IN + 1.3)).toFixed(2)} m ABOVE</b>` : ""); }
+}
+
+// ---------------------------------------------------------------- sound
+const Sound = {
+  ctx: null, nodes: [],
+  init() { try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const c = this.ctx = new AC();
+    this.master = c.createGain(); this.master.gain.value = .75; const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; this.master.connect(comp); comp.connect(c.destination);
+    this.verb = c.createConvolver(); const len = c.sampleRate * 2.6, ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5); }
+    this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = .45; this.verb.connect(vg); vg.connect(this.master);
+    const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1; this.noise = nb; } catch (e) { this.ctx = null; } },
+  stop() { for (const n of this.nodes) { try { n.stop(); } catch (e) {} } this.nodes = []; },
+  src(buf, loop) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = loop; this.nodes.push(s); return s; },
+  osc(type, f) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = f; this.nodes.push(o); return o; },
+  play(from) {
+    if (!this.ctx) return; this.stop();
+    const c = this.ctx, now = c.currentTime + .03, r0 = realOf(from), at = st => now + Math.max(0, realOf(st) - r0), cutT = at(CUT), endT = at(END), ok = st => st >= from;
+    const g = v => { const n = c.createGain(); n.gain.value = v; return n; };
+    const env = (node, t0, peak, a, d) => { node.gain.setValueAtTime(0, t0); node.gain.linearRampToValueAtTime(peak, t0 + a); node.gain.exponentialRampToValueAtTime(.0008, t0 + a + d); };
+    const noiseHit = (t0, type, f, q, peak, a, d, toVerb, sweepTo) => { const s = this.src(this.noise, false), fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t0); fl.Q.value = q;
+      if (sweepTo) fl.frequency.exponentialRampToValueAtTime(sweepTo, t0 + a + d); const gg = g(0); env(gg, t0, peak, a, d); s.connect(fl); fl.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb); s.start(t0, Math.random() * 1.2); s.stop(t0 + a + d + .05); };
+    const tone = (t0, type, f, peak, a, d, toVerb, fTo) => { const o = this.osc(type, f), gg = g(0); if (fTo) o.frequency.exponentialRampToValueAtTime(fTo, t0 + a + d);
+      env(gg, t0, peak, a, d); o.connect(gg); gg.connect(this.master); if (toVerb) gg.connect(this.verb); o.start(t0); o.stop(t0 + a + d + .05); };
+    const arr = at(S_ARR);
+    // engine with afterburner until the brakes
+    { const o = this.osc("sawtooth", 62), o2 = this.osc("sawtooth", 93.5), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1500;
+      const gg = g(.07); gg.gain.setValueAtTime(.07, at(S_STOP - .3)); gg.gain.linearRampToValueAtTime(.0, at(S_STOP + .5)); o.connect(lp); o2.connect(lp); lp.connect(gg); gg.connect(this.master); o.start(now); o2.start(now); o.stop(endT); o2.stop(endT); }
+    // alarm horn from the command ship
+    for (let st = Math.max(from, 0); st < S_SEAL + 3; st += .9) { const tt = at(st), o = this.osc("sawtooth", 330), og = g(0), lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = st > S_ARR ? 1800 : 900;
+      o.frequency.setValueAtTime(330, tt); o.frequency.linearRampToValueAtTime(260, tt + .55); og.gain.setValueAtTime(0, tt); og.gain.linearRampToValueAtTime(st > S_ARR ? .07 : .04, tt + .05); og.gain.setValueAtTime(st > S_ARR ? .07 : .04, tt + .5); og.gain.linearRampToValueAtTime(0, tt + .6);
+      o.connect(lp); lp.connect(og); og.connect(this.master); og.connect(this.verb); o.start(tt); o.stop(tt + .65); }
+    // squeezing under the door: grinding door motor, a whoosh, then reverse thrusters
+    if (from < S_ARR) { const t0 = now, s2 = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 180; bp.Q.value = 2;
+      const gg = g(.05); gg.gain.setValueAtTime(.05, at(S_SEAL)); gg.gain.linearRampToValueAtTime(0, at(S_SEAL) + .05); s2.connect(bp); bp.connect(gg); gg.connect(this.master); s2.start(t0); s2.stop(at(S_SEAL) + .1); }
+    if (ok(S_ARR - .15)) noiseHit(at(S_ARR - .15), "bandpass", 800, 1, .45, .05, .5, true, 3000);
+    if (ok(S_ARR + .1)) { const t0 = at(S_ARR + .1), t1 = at(S_STOP); const s2 = this.src(this.noise, true), bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(1200, t0); bp.frequency.linearRampToValueAtTime(400, t1); bp.Q.value = .8;
+      const gg = g(0); gg.gain.setValueAtTime(0, t0); gg.gain.linearRampToValueAtTime(.35, t0 + .1); gg.gain.linearRampToValueAtTime(0, t1); s2.connect(bp); bp.connect(gg); gg.connect(this.master); gg.connect(this.verb); s2.start(t0); s2.stop(t1 + .05); }
+    if (ok(S_SEAL)) { const tt = at(S_SEAL); tone(tt, "sine", 55, 1, .003, 2.2, true, 28); noiseHit(tt, "lowpass", 1200, .7, .8, .002, 1.2, true, 120); }
+    if (ok(6.85)) noiseHit(at(6.85), "bandpass", 2200, 2, .12, .05, .3, true, 900);
+    // a tense score starts once he is out of the ship
+    { const beat = 60 / 140, start = Math.max(now, at(7.3)); const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 700; const bg = g(0); bg.gain.setValueAtTime(0, start); bg.gain.linearRampToValueAtTime(.06, start + .3);
+      bg.gain.setValueAtTime(.06, cutT); bg.gain.linearRampToValueAtTime(0, cutT + .05); lp.connect(bg); bg.connect(this.master); const bass = this.osc("sawtooth", 55); bass.connect(lp); bass.start(now); bass.stop(endT);
+      const notes = [55, 55, 65.4, 55, 61.7, 55, 49, 51.9];
+      for (let tt = start, i = 0; tt < cutT; tt += beat / 2, i++) { bass.frequency.setValueAtTime(notes[i % 8], tt); if (i % 4 === 0) tone(tt, "sine", 120, .45, .003, .2, false, 40); if (i % 4 === 2) noiseHit(tt, "bandpass", 1900, .8, .15, .002, .12, true); noiseHit(tt, "highpass", 8000, .7, .03, .001, .03); } }
+    // blasters
+    for (const b of SHOTS) { if (ok(b.t0)) { const tt = at(b.t0), hero = b.who === "h";
+        tone(tt, "sawtooth", hero ? 2000 : 1500, .1, .002, .14, true, hero ? 240 : 180); tone(tt, "square", hero ? 1300 : 900, .04, .002, .1, false, 150); noiseHit(tt, "highpass", 2500, .7, .1, .001, .05); }
+      if (ok(b.t1)) { const tt = at(b.t1); if (b.kind === "hit") { const o = this.osc("sawtooth", 140), lp = c.createBiquadFilter(); lp.type = "bandpass"; lp.frequency.value = 1800; lp.Q.value = 2;
+          const gg = g(0); gg.gain.setValueAtTime(0, tt); gg.gain.linearRampToValueAtTime(.2, tt + .02); gg.gain.exponentialRampToValueAtTime(.001, tt + 1.4); const lfo = this.osc("square", 37), lg = g(70); lfo.connect(lg); lg.connect(o.frequency);
+          o.connect(lp); lp.connect(gg); gg.connect(this.master); gg.connect(this.verb); o.start(tt); lfo.start(tt); o.stop(tt + 1.5); lfo.stop(tt + 1.5); }
+        else { noiseHit(tt, "bandpass", 1900, 1, .2, .001, .16, true); tone(tt, "sine", 230, .12, .002, .1, false, 80); } } }
+  },
+};
+
+// ---------------------------------------------------------------- playback
+const params = new URLSearchParams(location.search);
+let story = parseFloat(params.get("t") || "0"), paused = params.has("pause"), started = false, last = 0;
+function startPlayback() { if (started) return; started = true; document.getElementById("start").style.display = "none"; Sound.init(); if (Sound.ctx) { Sound.ctx.resume(); Sound.play(story); } last = performance.now(); requestAnimationFrame(frame); }
+function frame(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; if (!paused) { story += dt * rate(story); if (story >= END) { story = 0; Sound.play(0); } } render(story); requestAnimationFrame(frame); }
+function togglePause() { paused = !paused; if (Sound.ctx) { if (paused) Sound.ctx.suspend(); else Sound.ctx.resume(); } }
+document.getElementById("start").addEventListener("click", startPlayback);
+canvas.addEventListener("click", () => started && togglePause());
+addEventListener("keydown", e => { if (!started) { if (e.code === "Space" || e.code === "Enter") startPlayback(); return; } if (e.code === "Space") togglePause();
+  if (e.key === "r" || e.key === "R") { story = 0; paused = false; if (Sound.ctx) { Sound.ctx.resume(); Sound.play(0); } } });
+addEventListener("resize", () => render(story));
+window.seek = t => { story = t; render(t); };
+if (params.has("t") || params.has("nosound")) { document.getElementById("start").style.display = "none"; started = true; last = performance.now(); requestAnimationFrame(frame); }
+else render(1.0);
+</script>
+</body>
+</html>

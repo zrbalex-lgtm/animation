@@ -70,6 +70,14 @@ time against his ETA. The numbers are solved together: at his speed he reaches t
 (the Lancer is 1.7 m tall), 1.2 s before it seals — the sequel. `doorInfo()` prints the figures.
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewar3/`
 
+## SPACEWAR IV — inside the hangar (`spacewar4/`)
+
+Sequel to SPACEWAR III (~15 s). The Lancer squeezes under the closing hangar door with 0.3 m to spare and the door seals 1.2 s later.
+He brakes, opens the canopy and jumps out in his pilot armour. In mid-air he draws his blaster and stuns the third mechanic before that mechanic can reach a weapon.
+The other two mechanics grab blasters from the cart and the rack, and a firefight starts across the hangar. Every other shot misses: each one is checked in code to pass at least 0.66 m from any body.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/spacewar4/`
+
 ---
 
 
