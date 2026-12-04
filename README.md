@@ -262,6 +262,20 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest7/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest8/`
 
+## GAMETEST 9 — hardcore big battle (`gametest9/`)
+
+- **Hardcore:** in BIG BATTLE nobody respawns, neither you nor the bots.
+  - After you're destroyed, the camera follows a living pilot from your team (or the enemy's once your team is gone). Click to switch to another pilot.
+  - If both squadrons are wiped out, the side whose capital has more deflector + hull left wins.
+- **FIGHTERS REMAINING:** a large counter at the top between the two capital panels, with your side in blue and the enemy in orange.
+- **Capital turrets** have 80 hull instead of 150.
+- **Moving capitals:** both capital ships cruise forward at about 10 m/s, turning steadily in a 250 m circle near their starting point. Their deflector bubble, hull, turrets and hitboxes all move and turn with them.
+- Online servers and parties are separate from the earlier versions.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest9/`
+
+---
+
 ---
 
 ---
