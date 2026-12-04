@@ -153,6 +153,19 @@ FIREPOWER II tuned for frame rate, with the same scene and look:
 
 Watch: `https://zrbalex-lgtm.github.io/animation/firepower2fix/`
 
+## GAMETEST 1 — fly the Lancer yourself (`gametest1/`)
+
+The first step toward a SPACEWAR game. You fly a Lancer through the SPACEWAR space scene, past an asteroid field, a frigate and the command ship. There's no combat yet.
+- **Controls:**
+  - Mouse steers: it locks to the window and moves a virtual stick, shown as the yellow dot.
+  - **W/S** throttle, **A/D** roll, **Shift/Space** boost (energy bar).
+  - **C** chase or cockpit view, **I** invert pitch, **R** restart, **H** help, **Esc** pause.
+- **Flight model:** arcade. Turn rates are capped and the ship banks into turns automatically. The velocity swings toward the nose, so hard turns drift a little.
+- **Collisions:** you bounce off hulls and asteroids, without damage.
+- **Practice course:** 8 glowing rings to fly through in order. An arrow points to the next one, and lap times are recorded.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest1/`
+
 ---
 
 
