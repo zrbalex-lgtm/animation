@@ -228,6 +228,26 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest5/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest6/`
 
+## GAMETEST 7 — deflector shields (`gametest7/`)
+
+- **Rocket homing** is fixed at 25 (the slider is gone).
+- **Hull:** both ships have 100 hull and die to two laser hits on the bare hull.
+- **Deflectors:** every ship has a FRONT and a REAR deflector sharing 100 energy, split 50 / 50 at the start.
+  - While a deflector holds energy, the ship's hitbox becomes a larger sphere.
+  - A hit drains the deflector on the side it lands on. Only what that deflector can't absorb reaches the hull.
+  - A laser drains 5 energy. A rocket drains 100, so a full rear deflector holding all the energy stops a whole rocket, but at 50 / 50 a rocket still kills.
+- **E — deflector panel:** the game keeps running while it's open.
+  - The mouse wheel or ← → moves energy in 5% steps. 1 = all front, 2 = half / half, 3 = all rear.
+  - Energy flows over to the new split within about a second.
+- **HUD:** each deflector is shown as a percentage of its own share above the hull bar. A deflector with a small share still reads 100% when full but drops much faster. The bot's deflectors are shown under its hull bar.
+- **Regeneration:** after 30 s without any deflector being hit, each deflector recharges 1% every 5 s.
+- **Bot:** it only rethinks its split every ~2.6 s, and moves energy 5× slower than the player.
+- Online servers and parties are separate from gametest5 and gametest6.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest7/`
+
+---
+
 ---
 
 ---
