@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FIREPOWER II — a blaster duel (three.js, fast)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #0d1a24 0%, #000 75%); z-index: 10; cursor: pointer;
+    font-family: system-ui, sans-serif; color: #bff9ff; user-select: none; }
+  #start .btn { width: 84px; height: 84px; border-radius: 50%; border: 2px solid rgba(127,246,255,.7);
+    display: flex; align-items: center; justify-content: center; font-size: 34px; padding-left: 6px; box-sizing: border-box;
+    box-shadow: 0 0 30px rgba(127,246,255,.35), inset 0 0 20px rgba(127,246,255,.15); }
+  #start p { margin-top: 18px; letter-spacing: .3em; font-size: 12px; opacity: .75; }
+  #hint { position: fixed; right: 12px; bottom: 10px; z-index: 9; font: 12px system-ui, sans-serif;
+    color: rgba(255,255,255,.4); pointer-events: none; }
+  .ov { position: fixed; left: 0; right: 0; text-align: center; z-index: 8; pointer-events: none; opacity: 0;
+    font-family: Georgia, "Times New Roman", serif; color: #dffcff; text-shadow: 0 0 18px rgba(127,246,255,.55), 0 2px 8px #000; }
+  #title { bottom: 18%; } #title h1 { margin: 0; font-weight: 400; letter-spacing: .6em; font-size: min(6vw, 40px); color: #ffe2b8; text-shadow: 0 0 18px rgba(255,140,60,.6), 0 2px 8px #000; }
+  #title p { margin: .5em 0 0; letter-spacing: .8em; font-size: min(2.6vw, 14px); color: #9fe9f2; }
+  #tbc { top: 46%; letter-spacing: .6em; font-size: min(3.4vw, 20px); color: #cfd8dc; text-shadow: none; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff;
+    font: 16px system-ui, sans-serif; z-index: 20; text-align: center; padding: 20px; background: #000; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start"><div class="btn">&#9654;</div><p>SOUND ON</p></div>
+<div id="title" class="ov"><h1>FIREPOWER II</h1></div>
+<div id="tbc" class="ov" style="letter-spacing:.9em;font-size:min(5vw,30px);color:#fff3e0">THE END</div>
+<div id="hint">tap / space: pause &nbsp;·&nbsp; R: replay</div>
+<div id="err"></div>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js", "three/addons/": "./lib/addons/" } }</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

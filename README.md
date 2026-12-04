@@ -143,6 +143,16 @@ three.js and the add-ons it needs are bundled in `firepower2/lib` (MIT licence i
 
 Watch: `https://zrbalex-lgtm.github.io/animation/firepower2/`
 
+## FIREPOWER II, fast (`firepower2fix/`)
+
+FIREPOWER II tuned for frame rate, with the same scene and look:
+- It renders at screen resolution instead of up to 1.5× pixel density.
+- Depth of field reuses the depth buffer of the one main render, instead of drawing the scene a second time.
+- Ambient occlusion runs at half resolution.
+- Quality steps down automatically (high → medium → low) when the frame rate stays under 48 fps. **Q** switches the tier by hand, and `?q=0|1|2` fixes it.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/firepower2fix/`
+
 ---
 
 
