@@ -166,6 +166,17 @@ The first step toward a SPACEWAR game. You fly a Lancer through the SPACEWAR spa
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest1/`
 
+## GAMETEST 2 — flight plus weapons (`gametest2/`)
+
+GAMETEST 1 with weapons. There are still no enemies.
+- **Lasers:** hold left mouse (or F). The twin wing lasers alternate and converge on the crosshair at 260 m. A heat bar fills as you fire, and the lasers lock out when they overheat.
+- **Rockets:** right mouse (or G), with a 1.6 s cooldown. A rocket flies straight with a smoke trail and explodes on impact. The blast breaks every small asteroid within 22 m.
+- **Small asteroids:** they break apart after a few laser hits, with chunks, dust and a fireball. Big ones only spark. Hits, accuracy and broken asteroids are counted.
+- **Crashing:** touching any asteroid destroys the Lancer. It breaks into its own parts and the camera pulls back from the explosion. After 3 s you respawn at the last ring you passed, facing the next one.
+- Hulls (the command ship and the frigate) still just bounce you off.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest2/`
+
 ---
 
 
