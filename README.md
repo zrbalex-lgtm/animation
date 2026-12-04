@@ -246,6 +246,24 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest6/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest7/`
 
+## GAMETEST 8 — big battle (`gametest8/`)
+
+- **BIG BATTLE (main menu):** pick a side — **LANCERS** or **MARAUDERS**. You and 11 bots fight 12 enemy bots. Each team has a capital ship, and you win by destroying the enemy's.
+- **Capital ships:** the **AEGIS** (a white Lancer carrier) and the **BASTION** (a dark Marauder dreadnought) look different but are equally strong.
+  - Each has a 3000 deflector, a 3000 hull and 10 visible double laser turrets.
+  - The deflector is an invisible bubble around the whole ship. A laser hit costs it 5 and a rocket 100, and it recharges after 30 s without hits.
+  - While the deflector holds energy, the turrets and hull can't be damaged. Once it is down, you can shoot the turrets off (150 each) and break the hull.
+  - Each turret fires a double shot at the closest enemy fighter in range, at most once every 5 s and not very accurately.
+  - When the hull is gone, the capital explodes along its length and breaks apart.
+- **HUD:** at the top, both capitals' deflector, hull and turret count, plus how many fighters each side has alive and how many each side has destroyed. Your own fighter's deflectors and hull stay on the left.
+- **Bots:** about a third fly attack runs on the enemy capital (Lancers also fire rockets at it), and they go for turrets once its deflector is down. The rest dogfight, mostly enemies near their own capital.
+  - They avoid asteroids, the capital ships and each other. Destroyed bots come back at their capital after 8 s.
+- **Rules:** teammates' shots pass through each other, and flying into a capital's hull is fatal. You respawn at your capital after 5 s, and the battle ends when a capital is destroyed.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest8/`
+
+---
+
 ---
 
 ---
