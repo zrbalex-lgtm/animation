@@ -274,6 +274,24 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest8/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest9/`
 
+## GAMETEST 10 — scenarios, bot skill and the destroyer (`gametest10/`)
+
+- **FIGHT:** choose the bot's skill: **NOOB** (sloppy aim, short bursts, no dodging, slow deflectors), **CLASSIC** (the normal bot, selected by default) or **ACE** (tight aim, longer bursts, early dodging, fast deflector changes).
+- **BIG BATTLE scenarios:**
+  - **CLASSIC:** 12 vs 12 with both capital ships, hardcore.
+  - **OUTNUMBERED:** your side has 6 fighters and a capital ship with a 1.5× deflector, against 18 fighters and a capital ship.
+  - **RAID:** fighters only. You and 7 wingmen (Lancers carry 12 rockets) must destroy the enemy capital ship and its 12 guards. You lose if your squadron is wiped out.
+  - **DEFEND:** protect your capital ship from 3 waves of 6, 9 and 12 fighters. Your 8-fighter squadron is topped up after each wave.
+  - **DESTROYER:** you and 23 wingmen against 12 fighters and a giant DESTROYER (5000 deflector, 5000 hull, 50 turrets with 100 hull each, ~620 m long).
+    - It is a stepped wedge with two designs: the white Lancer **SOLARIS** with stern fins, and the dark Marauder **OBSIDIAN** with a split two-pronged bow and an armoured citadel.
+  - **CUSTOM:** set your fighters (1–24), the enemy's fighters (1–24), whether you have a capital ship, the enemy's capital (capital ship / destroyer / none) and respawns. Respawns only work for a side that still has its capital ship.
+- **Homing rockets** can now lock onto capital ships and destroyers when no fighter is in the cone.
+- **Fix:** turret bases are now drawn again (they were missing in gametest8/9).
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest10/`
+
+---
+
 ---
 
 ---
