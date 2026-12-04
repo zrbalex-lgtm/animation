@@ -801,7 +801,7 @@ class Room {
   list() { return [...this.members.values()]; }
   // ---- Supabase realtime
   openWs() { this.ref = 0; this.topic = "realtime:" + this.name; const ws = this.ws = new WebSocket(`${RT.url}?apikey=${RT.key}&vsn=1.0.0`);
-    ws.onopen = () => { this.push("phx_join", { config: { broadcast: { self: false, ack: false }, presence: { key: MY_ID }, private: false }, access_token: RT.key }, true);
+    ws.onopen = () => { this.push("phx_join", { config: { broadcast: { self: false, ack: false }, presence: { key: MY_ID, enabled: true }, private: false }, access_token: RT.key }, true);
       this.hb = setInterval(() => this.raw({ topic: "phoenix", event: "heartbeat", payload: {}, ref: String(++this.ref) }), 25000); };
     ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (_) { return; } if (m.topic !== this.topic) return;
       if (m.event === "phx_reply" && m.ref === this.joinRef) { const ok = m.payload && m.payload.status === "ok"; this.joined = ok; this.onStatus(ok ? "joined" : "error", m.payload); if (ok && this.meta) this.track(this.meta); }
@@ -1290,6 +1290,7 @@ function simStep(h) {
     endGame(result, result === "win" ? `${MODE === "pilot" ? "Your team" : "You"} destroyed the ${BOT.def.name} bot.${MODE === "pilot" ? "" : ` Hits ${shotsHit}/${shotsFired}.`}` : `The ${BOT.def.name} bot got you. Bot hull left: ${Math.round(BOT.hp)}.`); }
 }
 function frame(now) {
+  lastRaf = performance.now();
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const online = MODE === "mp" || MODE === "pilot" || MODE === "gunner";
   const running = (MODE === "practice" || MODE === "fight" || online) && (input.locked || result || online);
@@ -1301,6 +1302,11 @@ function frame(now) {
 window.debug = () => ({ mode: MODE, p: PLAYER.p.map(v => +v.toFixed(1)), hp: PLAYER.hp, alive: PLAYER.alive, bot: BOT && { p: BOT.p.map(v => +v.toFixed(1)), hp: BOT.hp, alive: BOT.alive, dist: +Math.hypot(...sub(BOT.p, PLAYER.p)).toFixed(1) }, result });
 window.simulate = (secs, steer) => { const was = input.locked; input.locked = true; for (let i = 0; i < secs * 120; i++) { if (steer) steer(i / 120); simStep(1 / 120); } input.locked = was; updateCamera(PLAYER, 1); render(time, 1 / 60); hud(); return window.debug(); };
 updateCamera(PLAYER, 1); last = performance.now(); requestAnimationFrame(frame);
+// background fallback: browsers stop requestAnimationFrame in hidden tabs, but an online ship must keep flying and sending updates
+let lastRaf = 0, lastBg = 0;
+setInterval(() => { const now = performance.now(), online = MODE === "mp" || MODE === "pilot" || MODE === "gunner";
+  if (!online || now - lastRaf < 250) { lastBg = now; return; }
+  const dt = Math.min(1, (now - lastBg) / 1000); lastBg = now; acc += dt; while (acc >= 1 / 120) { simStep(1 / 120); acc -= 1 / 120; } }, 50);
 
 </script>
 </body>
