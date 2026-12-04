@@ -129,6 +129,20 @@ The complete movie: `spacewar8fix/` with a reworked ending.
 
 Watch: `https://zrbalex-lgtm.github.io/animation/spacewarfinal/`
 
+## FIREPOWER II — the blaster duel on three.js (`firepower2/`)
+
+The FIREPOWER duel (~15 s) rebuilt on [three.js](https://threejs.org) r170 instead of the hand-written WebGL engine.
+The choreography, the shots and the clearance rule are the same: every miss keeps at least 0.64 m from a body, and only the disarm and the stun connect.
+three.js now provides:
+- physically based materials and soft sun shadows
+- a sky model and distance haze
+- ambient occlusion (GTAO), bloom and depth of field
+- ACES tone mapping, plus a small film pass for vignette, grain and letterbox
+
+three.js and the add-ons it needs are bundled in `firepower2/lib` (MIT licence included), so the page doesn't depend on a CDN.
+
+Watch: `https://zrbalex-lgtm.github.io/animation/firepower2/`
+
 ---
 
 
