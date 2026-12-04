@@ -200,6 +200,24 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest3/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest4/`
 
+## GAMETEST 5 — online multiplayer (`gametest5/`)
+
+- **Pilot name:** set it on the main menu; it is shown on the scoreboard and above your ship.
+- **MULTIPLAYER:** two public servers (SERVER 1 and SERVER 2). The lobby shows how many pilots each one has and who is hosting it. The first pilot to join a server hosts it, and if the host leaves, the next pilot takes over automatically.
+  - Pick a ship and join. It's a free-for-all for up to 4 pilots: you wait in the asteroid field until someone else joins.
+  - You respawn 4 s after being destroyed. The scoreboard in the top right shows kills and deaths.
+- **PARTY (from the FIGHT screen):** two players share one Marauder against a bot.
+  - **Create** a party to get a 4-character code. You are the pilot: you steer and fire the nose cannon, and you pick the bot.
+  - Your friend enters the code to **join** as the gunner and controls the rear turret with the mouse.
+- **How it works:** there is no game server. Every server and party is a Supabase Realtime channel (broadcast + presence) on the "Home projects" project, so no database tables are used.
+  - Free-for-all: each player simulates their own ship. The host keeps the asteroids in sync.
+  - Party: the pilot's browser runs the whole fight and streams it to the gunner.
+- **Offline test:** `?local=1` uses a BroadcastChannel between tabs of one browser instead of the network.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest5/`
+
+---
+
 ---
 
 
