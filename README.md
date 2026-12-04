@@ -177,6 +177,17 @@ GAMETEST 1 with weapons. There are still no enemies.
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest2/`
 
+## GAMETEST 3 — ship choice, ammo, breakable asteroids (`gametest3/`)
+
+- **Start menu:** pick the **Lancer** (fast, twin wing lasers) or the **Marauder** (heavier, slower).
+  - The Marauder has a double cannon on its nose and a rear laser turret. Press **V** to switch to the turret: the mouse turns it up to 150° to either side, and the ship holds its course meanwhile.
+  - A **Multiplayer** button is there but doesn't do anything yet. **Esc → Change ship** goes back to the menu.
+- **Rockets:** 6 per life, with a counter on the HUD. They refill when you respawn or restart.
+- **Asteroids:** every one can be destroyed. Strength grows with size (1.3 per metre of radius): small ones break in a few hits, the biggest take about 4 s of fire or 2–3 rockets. Rockets also do blast damage around the impact. Asteroids flash when hit, darken as they take damage, and explode with debris scaled to their size.
+- **Command ship:** the one that stood behind the last ring is removed.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest3/`
+
 ---
 
 
