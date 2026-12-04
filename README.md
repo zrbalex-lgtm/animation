@@ -188,6 +188,18 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest2/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest3/`
 
+## GAMETEST 4 — fight a bot (`gametest4/`)
+
+- **Main menu:** **PRACTICE** (the ring course and asteroids, as before), **FIGHT**, and **MULTIPLAYER** (not available yet).
+- **FIGHT:** pick your ship and the bot's ship, then start a 1-on-1 in the asteroid field. The HUD shows your hull, the bot's name, hull bar and distance, an orange bracket on the bot, an arrow when it's off screen, and a yellow diamond lead marker that shows where to aim. The fight ends with **VICTORY** or **DEFEATED**, with REMATCH and MAIN MENU.
+- **Bot (basic):**
+  - It chases you, aims ahead of you with a little deliberate error, and fires in bursts when its nose is lined up and the line of fire is clear.
+  - It steers around asteroids, jinks when you're on its tail, and uses its rear turret (Marauder) or rockets (Lancer).
+- **Marauder:** no rockets any more, only lasers (nose cannon and rear turret).
+- **Hits:** asteroids are fatal for both ships. Laser hits and rocket blasts damage ships, and ramming each other costs both a little hull.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest4/`
+
 ---
 
 
