@@ -290,6 +290,25 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest9/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest10/`
 
+## GAMETEST 11 — online big battle (`gametest11/`)
+
+- **BIG BATTLE → HOST ONLINE BATTLE:** creates a 4-character code for the scenario and side you picked (custom settings included).
+- **JOIN:** anyone who enters the code on the BIG BATTLE screen joins the lobby.
+  - In the lobby everyone picks a team: the host's side or the opposing one.
+  - Up to 16 players; bots fill all the empty spots. If more players pick a side than it has fighters, that side gets extra fighters.
+- **START (host only):** everyone launches into the same battle. Other players have name tags (blue for your team, orange for the enemy) and are counted in the top display.
+  - Players who join after the start get into the next round when the host presses REMATCH.
+  - If the host leaves, the battle ends.
+- **How it works:**
+  - The host's browser runs the battle: bots, capital ships, turrets and asteroids. Every player flies their own ship.
+  - Damage to a player's ship is decided by that player's browser. Hits on bots, capital ships, turrets and asteroids are reported to the host by whoever fired.
+  - Traffic stays small for the free Supabase plan (100 messages/s for the whole project). The host sends one snapshot of the whole battle on the main channel, and each player sends their own ship on a private channel that only the host listens to. The send rate drops from 10 to 3 per second as more players join.
+- `?local=1` tests it between tabs of one browser without the network.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest11/`
+
+---
+
 ---
 
 ---
