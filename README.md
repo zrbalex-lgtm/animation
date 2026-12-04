@@ -216,6 +216,20 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest4/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest5/`
 
+## GAMETEST 6 — homing rockets (`gametest6/`)
+
+- **Homing rockets (Lancer):** a rocket locks onto the enemy closest to its nose (within a 30° cone, up to 900 m) and looks again 4 times a second if it has no target.
+  - Top speed is 170 m/s, the same as a Lancer at full boost.
+  - The motor only pushes along the rocket's nose, so the rocket keeps its momentum and swings wide in hard turns.
+- **ROCKET HOMING setting (main menu):** a slider from 1 to 100 that sets how fast the rocket's nose can turn (1 = barely, 100 = very sharp). It is saved in the browser, and online every rocket uses its shooter's setting.
+- **One hit kills:** a rocket hit, or a blast within 6 m of a hull, destroys any ship. Rockets also have a proximity fuse.
+- **Ship collisions:** two ships that touch both explode instantly (bot fights, party and online).
+- Online servers and parties are separate from gametest5.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest6/`
+
+---
+
 ---
 
 ---
