@@ -307,6 +307,25 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest10/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest11/`
 
+## GAMETEST 12 — rocket feedback, capital launchers, spectating and turrets (`gametest12/`)
+
+- **Rocket homing** is now 40 (was 25).
+- **Rocket results:** after each of your rockets a message says what happened:
+  - **missed** (or hit an asteroid)
+  - **hit** a ship and destroyed it
+  - **hit** a ship and it survived because its deflector took the hit
+  - **hit** a capital ship's deflector, hull or a turret, and whether the turret or ship was destroyed
+- **Incoming rocket warning:** while a rocket is homing on you, a blinking red **⚠ ROCKET INCOMING — 420 m** warning shows its distance and beeps faster as it gets closer. This works in every mode.
+- **Capital rocket launchers:** every capital ship has one fixed forward launcher at its bow, and the destroyer has two. They can't turn: they fire a homing rocket only when an enemy is inside the 30° cone ahead of the bow, at most every 8–10 s.
+- **After you die in a big battle:**
+  - The panels show the ship you're watching: speed, boost, laser heat, rockets, deflectors and hull. Click or press **N** for the next pilot.
+  - If your side's capital ship is still alive, press **T** to take over one of its turrets (T again for the next one). The mouse aims it and left click fires a double shot every 1.2 s. While you control it, the turret no longer aims or fires by itself.
+  - This also works online: the host stops that turret's automatic fire, and your hits are reported like your own shots.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest12/`
+
+---
+
 ---
 
 ---
