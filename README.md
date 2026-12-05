@@ -336,6 +336,24 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest12/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest13/`
 
+## GAMETEST 14 — maps (`gametest14/`)
+
+- **MAP** row on the main menu (saved in the browser). It applies to practice, fight, big battle and all online modes:
+  - **CLASSIC:** the original asteroid field, frigate and wreckage.
+  - **EMPTY:** nothing at all, just the sky and the planet in the background.
+  - **HUGE FIELD:** the same kind of asteroid field, but about 2000 asteroids across ~2.5 × 0.6 × 2.6 km. The start points, fight spawns, online spawns and the practice ring course are kept clear.
+  - **ASTEROID STORM:** 620 asteroids flying in straight lines at 35–90 m/s in all directions, wrapping around the edges of a 1 km storm zone. Every ship gets 3 s of protection after it appears.
+  - **RANDOM:** classic, empty or huge field, chosen again for every game. It never picks the storm; the storm is only used when you choose it.
+- **Online:**
+  - Big battles and parties use the host's (or pilot's) map.
+  - Public servers use the map of the player hosting them.
+  - The host's clock keeps the storm's asteroids in the same places for everyone.
+- Speed: the huge field and the storm use a grid so collision checks and bots only look at nearby asteroids, and far-away asteroids are not drawn.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest14/`
+
+---
+
 ---
 
 ---
