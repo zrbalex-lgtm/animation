@@ -324,6 +324,20 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest11/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest12/`
 
+## GAMETEST 13 — balance and left/right controls (`gametest13/`)
+
+- **Lancers turn faster:** pitch 1.6 → 1.85, yaw 1.0 → 1.15, roll 2.8 → 3.1.
+- **Big battle bots:**
+  - Lancer bots fire their homing rockets much more readily: a wider aiming cone and 100–450 m range.
+  - Marauder bots' rear turret was the reason the Marauders always won, because it hit every Lancer behind them perfectly. Bot gunners now aim a bit less precisely and fire in bursts. Player gunners are unchanged.
+  - In 8 test battles with only bots, the Lancers won 5 and the Marauders 3 (before: the Marauders won 3 of 4).
+- **Left/right fix:** steering a capital turret after death was reversed (mouse right turned it left); now mouse right turns it right.
+- **New settings:** on the main menu, **INVERT LEFT/RIGHT** (key **L**) and **INVERT UP/DOWN** (key **I**). They are saved in the browser and apply to flying, the Marauder rear turret and capital turrets.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest13/`
+
+---
+
 ---
 
 ---
