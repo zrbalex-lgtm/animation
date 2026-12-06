@@ -423,6 +423,19 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest16/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest17/`
 
+## GAMETEST 19 — credits and the hangar (`gametest19/`)
+Everything from gametest18, plus money:
+- **Earning credits:** a kill gives 10, a kill on an ACE bot 25, and an assist 5 (you hit the ship in its last 8 s but someone else finished it). Also: turret 15, capital ship 150, destroyer 300, fortress reactor 1000.
+- **Win bonus:** fight 40, big battle 100, star fortress 500. A lost match pays no win bonus.
+- **Pop-ups:** new credits show in the bottom right corner during a match, and the end screen shows what you earned.
+- **HANGAR on the main menu, three tabs:**
+  - **UPGRADES** — 6 upgrades with 3 levels each (200 / 450 / 900 credits): deflector energy, hull armour, laser cooling, rocket rack, boost recharge and manoeuvring. They work on every ship you fly.
+  - **SHIPS** — **Interceptor** (1500): fastest and most agile, rapid wing lasers, 2 rockets, but a weak 70 hull. **Bomber** (2500): slow, 150 hull, 4 heavy rockets that do 3× damage to capital ships and turrets. **Gunship** (3000): 130 hull, a nose double cannon and two rear turrets that shoot by themselves at enemies beside or behind you (V takes them over). Bought ships can be picked in Practice, Fight and online free-for-all, and one of them can be set as your big battle / star fortress ship. Online battles always use the standard ship.
+  - **LOOKS** — paint, laser colour, engine trail colour, and a name tag colour that other pilots see on the online free-for-all servers.
+- **Saving:** credits and everything you bought are saved in this browser (localStorage).
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest19/`
+
 ## GAMETEST 18 — tunnel entry fix, respawn rules, mode-specific orders (`gametest18/`)
 
 - **Tunnel fix:** the teleport now happens right at the station's opening (25 m in, instead of 120 m down a 170 m channel).
