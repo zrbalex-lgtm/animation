@@ -426,9 +426,8 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest17/`
 ## GAMETEST 18 — tunnel entry fix, respawn rules, mode-specific orders (`gametest18/`)
 
 - **Tunnel fix:** the teleport now happens right at the station's opening (25 m in, instead of 120 m down a 170 m channel).
-  - Before, many deaths happened in that outer channel, which counted as the big battle, so you came back at your capital ship instead of at a tunnel checkpoint.
-  - Inside the tunnel you always come back at the last checkpoint.
-  - The first stretch after the teleport is now straight.
+  - The first stretch after the teleport is straight.
+  - **No checkpoints:** if you die anywhere in the tunnel, you start again at the tunnel entrance (the chasers are pushed back behind you). The only way to lose is still time.
 - **Respawns:** fighters only come back while their side still has a capital ship or a destroyer. The battle station doesn't count, and the rule applies to you as well.
 - **Orders (Q) fit the mode:**
   - **Star fortress, attacking:** BALANCED · RUSH THE OPENING · DESTROY THE TURRETS OF THE (station) · ATTACK THE ENEMY CAPITAL SHIPS AND DESTROYER · DESTROY THE TURRETS OF THE CAPITAL SHIPS AND DESTROYER · HUNT THE FIGHTERS · DEFEND OUR CAPITAL SHIPS AND DESTROYER.

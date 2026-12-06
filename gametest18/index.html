@@ -1587,7 +1587,7 @@ function tunBuild() {
   const addBranch = (from, side, len) => { const pts = []; for (let s = 0; s <= len; s += step) { const k = Math.min(1, s / 150), e = k * k * (3 - 2 * k); pts.push([from[0] + side * 75 * e, from[1], from[2] + s]); }
     const seg = { pts, kind: "branch", side, next: [], obst: [] }; segs.push(seg); return seg; };
   const end = seg => seg.pts[seg.pts.length - 1];
-  let cur = addRun([TUN_O[0], TUN_O[1], TUN_O[2]], 420, "entry", { straight: true });   // a straight start so you can find your bearings const start = cur; const forks = [];
+  let cur = addRun([TUN_O[0], TUN_O[1], TUN_O[2]], 420, "entry", { straight: true }); /* a straight start so you can find your bearings */ const start = cur; const forks = [];
   for (let f = 0; f < TUN.FORKS; f++) {
     const run = addRun(end(cur), 300 + rng() * 150, "run"); cur.next.push(run); cur = run;
     const good = rng() < .5 ? -1 : 1, L = addBranch(end(cur), -1, 230), R = addBranch(end(cur), 1, 230); cur.next.push(L, R);
@@ -1680,7 +1680,7 @@ function tunnelStep(h) {
   if (time - FORT.t0 > FORT.timeLimit) return fail(`Time ran out before you destroyed the reactor of the ${FORT.st.name}.`);
   if (TUN.phase === "escape" && time > TUN.escapeAt + 2.5) return fail(`The ${FORT.st.name} exploded with you still inside.`);
   if (!PLAYER.alive) { if (!TUN.lostAt) TUN.lostAt = time; if (time - TUN.lostAt > 3 && !(TUN.phase === "escape" && time > TUN.escapeAt)) { TUN.lostAt = 0; respawnTunnel(); } }
-  else { tunLocate(PLAYER.p); const pf = TUN.forks.find(f => f.right === TUN.pseg); if (pf && TUN.ps > 40 && TUN.phase !== "escape" && TUN.cp.sg !== pf.right) TUN.cp = { sg: pf.right, s: 40 };   // checkpoint after every right turn
+  else { tunLocate(PLAYER.p); 
     const fk = TUN.forks.findIndex(f => f.right === TUN.pseg || f.wrong === TUN.pseg); if (fk >= 0 && fk + 1 > TUN.forkSeen) { TUN.forkSeen = fk + 1; if (fk < 3) { const sg = TUN.forks[fk].at; tunChaser(sg, Math.max(0, segLen(sg) - 260)); toast("ANOTHER FIGHTER IS ON YOUR TAIL"); } }
     if (TUN.pseg.exit && PLAYER.p[2] > TUN.exitSeg.pts[TUN.exitSeg.pts.length - 1][2] - 5) { if (TUN.phase === "escape") { endTunnel(true); return; } }
     if (TUN.phase === "escape" && time > TUN.escapeAt) { tunReactorBoom(); }
@@ -1714,7 +1714,7 @@ function tunRay(a, u, L, pad) {
   return best; }
 function tunReactorHit(byRocket, from) {
   const R = TUN.reactor; if (!R.alive) return; if (!byRocket) { if (from === PLAYER && time > (TUN.laserTold || 0)) { TUN.laserTold = time + 4; toast("LASERS CAN'T HURT THE REACTOR — USE A ROCKET"); } return; }
-  R.alive = false; TUN.phase = "escape"; TUN.escapeAt = time + TUN.ESCAPE; TUN.cp = { sg: TUN.exitSeg, s: 20 }; for (let i = 0; i < 8; i++) blast(R.p.map(v => v + (Math.random() - .5) * 30), 20, time + i * .1); boomAt(R.p, 3);
+  R.alive = false; TUN.phase = "escape"; TUN.escapeAt = time + TUN.ESCAPE; for (let i = 0; i < 8; i++) blast(R.p.map(v => v + (Math.random() - .5) * 30), 20, time + i * .1); boomAt(R.p, 3);
   toast(`REACTOR HIT! GET OUT — ${TUN.ESCAPE} SECONDS`); rkMessage("ROCKET HIT THE REACTOR — IT'S GOING CRITICAL", "kill", 4);
 }
 function tunReactorBoom() { if (PLAYER.alive) { for (let i = 0; i < 6; i++) blast(PLAYER.p.map(v => v + (Math.random() - .5) * 40), 25, time); destroyShip(PLAYER, "caught in the reactor explosion — you didn't get out in time"); } }
@@ -1726,14 +1726,14 @@ function tunnelHud() { const el = $("tunHud"); if (MODE !== "tunnel") { el.style
   el.innerHTML = esc ? `<b class="crit">REACTOR CRITICAL — GET OUT: ${Math.max(0, TUN.escapeAt - time).toFixed(1)} s</b><small>follow the green lights to the exit · ${chasers} fighter${chasers === 1 ? "" : "s"} behind you</small>`
     : TUN.forkSeen >= TUN.FORKS && TUN.pseg && (TUN.pseg.kind === "chamber" || TUN.pseg.next.some(n => n.kind === "chamber")) ? `<b>THE REACTOR</b><small>hit it with a rocket (right click / F) · ${chasers} fighter${chasers === 1 ? "" : "s"} behind you</small>`
     : `<b>FORK ${Math.min(TUN.FORKS, TUN.forkSeen + (TUN.pseg && TUN.pseg.kind === "run" ? 1 : 0))} / ${TUN.FORKS}</b><small>one way goes on, the other is sealed · ${chasers} fighter${chasers === 1 ? "" : "s"} behind you</small>`;
-  const left = Math.max(0, FORT.timeLimit - (time - FORT.t0)); el.innerHTML += `<small>battle time left ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} · deaths ${TUN.deaths} · you respawn at the last checkpoint</small>`; }
-// back into the tunnel at the last checkpoint; the chasers are pushed back behind you (the dead ones stay dead)
+  const left = Math.max(0, FORT.timeLimit - (time - FORT.t0)); el.innerHTML += `<small>battle time left ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} · deaths ${TUN.deaths} · you respawn at the tunnel entrance</small>`; }
+// back to the tunnel entrance (no checkpoints); the chasers are pushed back behind you (the dead ones stay dead)
 function respawnTunnel() {
-  TUN.deaths++; const cp = TUN.cp, p0 = railAt(cp.sg, cp.s), f = norm(sub(railAt(cp.sg, cp.s + 10), p0)), key = PLAYER.key, rk = PLAYER.rockets, rmax = PLAYER.rocketsMax;
+  TUN.deaths++; const cp = { sg: TUN.start, s: 340 }, p0 = railAt(cp.sg, cp.s), f = norm(sub(railAt(cp.sg, cp.s + 10), p0)), key = PLAYER.key, rk = PLAYER.rockets, rmax = PLAYER.rocketsMax;
   PLAYER = makeShip(key, p0, f, false); PLAYER.team = BATTLE.side; PLAYER.v = f.map(v => v * 50); PLAYER.throttle = .6; PLAYER.rockets = Math.max(TUN.reactor.alive ? 1 : 0, rk); PLAYER.rocketsMax = rmax;
   TUN.pseg = cp.sg; TUN.ps = cp.s; CAM.deathCam = null; CAM.p = PLAYER.p.map((v, i) => v - f[i] * 14 + PLAYER.u[i] * 4); input.mx = input.my = 0;
   let k = 0; for (const b of BOTS) if (b.alive && b.rail) { b.rail.sg = cp.sg; b.rail.s = Math.max(0, cp.s - 230 - 45 * k++); b.spd = undefined; b.p = railAt(b.rail.sg, b.rail.s); }
-  toast(`BACK AT THE LAST CHECKPOINT${TUN.phase === "escape" ? " — KEEP GOING!" : ""}`);
+  toast("BACK AT THE TUNNEL ENTRANCE");
 }
 
 // ---------------------------------------------------------------- networking: Supabase Realtime (broadcast + presence) over a raw Phoenix websocket.
