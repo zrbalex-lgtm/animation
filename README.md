@@ -374,6 +374,32 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest14/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest15/`
 
+## GAMETEST 16 — inside the station, death causes, graphics settings (`gametest16/`)
+
+- **The run inside the station** (star fortress, attacking): when you fly into the opening you are teleported into a separate, tight tunnel.
+  - The big battle is frozen and hidden meanwhile, so it doesn't slow the tunnel down. Bot wingmen that reach the opening disappear inside; only your run counts.
+  - **Tunnel:** wiggly corridors (40 × 28 m) with pillars and barriers to fly around.
+  - **5 forks:** one way leads on, the other ends at a sealed blast door. The maze is the same every time for a given station, so you can learn it. The lights in a wrong branch turn red only once it's too late.
+  - **Chasers:** 3 enemy fighters chase you from the start and one more joins at each of the first three forks. They shoot when you are ahead of them and never respawn.
+  - **Reactor:** after the 5th fork comes the reactor chamber. Lasers can't hurt the reactor; a rocket destroys it (every ship gets at least 2 rockets for this, Marauders included).
+  - **Escape:** you then have **30 s** to fly out through the exit shaft (green lights). Make it and you come out in front of the station and watch it explode.
+- **Death causes:** when you die, the screen says exactly how, for example:
+  - shot down by the ace MARAUDER bot
+  - hit by a homing rocket from RIVAL (LANCER)
+  - shot by a turret on the BASTION / the rear turret of an enemy MARAUDER bot
+  - crashed into an asteroid / the AEGIS / the station's armour
+  - collided with a friendly LANCER bot
+  - flew into a sealed blast door — fork 3 was the wrong way
+  - caught in the reactor explosion
+- **GRAPHICS (main menu):** LOW / MEDIUM / HIGH, saved in the browser.
+  - LOW: 60% resolution, no anti-aliasing, no glow, fewer particles and a shorter asteroid draw distance.
+  - MEDIUM: 80% resolution and 2× anti-aliasing.
+  - HIGH: as before.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest16/`
+
+---
+
 ---
 
 ---
