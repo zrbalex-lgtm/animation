@@ -427,7 +427,7 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest17/`
 
 - **Tunnel fix:** the teleport now happens right at the station's opening (25 m in, instead of 120 m down a 170 m channel).
   - The first stretch after the teleport is straight.
-  - **No checkpoints:** if you die anywhere in the tunnel, you start again at the tunnel entrance (the chasers are pushed back behind you). The only way to lose is still time.
+  - **No checkpoints:** if you die anywhere in the tunnel, you go back to the big battle and respawn at your capital ship like after any other death (only while your side still has a capital ship or destroyer). From there you can try the opening again.
 - **Respawns:** fighters only come back while their side still has a capital ship or a destroyer. The battle station doesn't count, and the rule applies to you as well.
 - **Orders (Q) fit the mode:**
   - **Star fortress, attacking:** BALANCED · RUSH THE OPENING · DESTROY THE TURRETS OF THE (station) · ATTACK THE ENEMY CAPITAL SHIPS AND DESTROYER · DESTROY THE TURRETS OF THE CAPITAL SHIPS AND DESTROYER · HUNT THE FIGHTERS · DEFEND OUR CAPITAL SHIPS AND DESTROYER.

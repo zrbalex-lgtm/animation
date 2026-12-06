@@ -1679,7 +1679,10 @@ function tunnelStep(h) {
   const fail = text => { endTunnel(false); BATTLE.ending = true; result = "lose"; endAt = time; BATTLE.endText = text; };
   if (time - FORT.t0 > FORT.timeLimit) return fail(`Time ran out before you destroyed the reactor of the ${FORT.st.name}.`);
   if (TUN.phase === "escape" && time > TUN.escapeAt + 2.5) return fail(`The ${FORT.st.name} exploded with you still inside.`);
-  if (!PLAYER.alive) { if (!TUN.lostAt) TUN.lostAt = time; if (time - TUN.lostAt > 3 && !(TUN.phase === "escape" && time > TUN.escapeAt)) { TUN.lostAt = 0; respawnTunnel(); } }
+  // dying in the tunnel sends you back to the big battle: you respawn at your capital ship like any other death
+  if (!PLAYER.alive) { if (!TUN.lostAt) TUN.lostAt = time; if (time - TUN.lostAt > 3) { TUN.lostAt = 0; const cause = PLAYER.deathCause; endTunnel(false);
+      if (teamCanRespawn(BATTLE.side)) { BATTLE.respawnAt = time + 2; toast("YOUR RUN FAILED — BACK TO THE BATTLE"); } else toast("YOUR RUN FAILED — NO CAPITAL SHIPS LEFT TO RESPAWN AT");
+      PLAYER.deathCause = cause; return; } }
   else { tunLocate(PLAYER.p); 
     const fk = TUN.forks.findIndex(f => f.right === TUN.pseg || f.wrong === TUN.pseg); if (fk >= 0 && fk + 1 > TUN.forkSeen) { TUN.forkSeen = fk + 1; if (fk < 3) { const sg = TUN.forks[fk].at; tunChaser(sg, Math.max(0, segLen(sg) - 260)); toast("ANOTHER FIGHTER IS ON YOUR TAIL"); } }
     if (TUN.pseg.exit && PLAYER.p[2] > TUN.exitSeg.pts[TUN.exitSeg.pts.length - 1][2] - 5) { if (TUN.phase === "escape") { endTunnel(true); return; } }
@@ -1726,7 +1729,7 @@ function tunnelHud() { const el = $("tunHud"); if (MODE !== "tunnel") { el.style
   el.innerHTML = esc ? `<b class="crit">REACTOR CRITICAL — GET OUT: ${Math.max(0, TUN.escapeAt - time).toFixed(1)} s</b><small>follow the green lights to the exit · ${chasers} fighter${chasers === 1 ? "" : "s"} behind you</small>`
     : TUN.forkSeen >= TUN.FORKS && TUN.pseg && (TUN.pseg.kind === "chamber" || TUN.pseg.next.some(n => n.kind === "chamber")) ? `<b>THE REACTOR</b><small>hit it with a rocket (right click / F) · ${chasers} fighter${chasers === 1 ? "" : "s"} behind you</small>`
     : `<b>FORK ${Math.min(TUN.FORKS, TUN.forkSeen + (TUN.pseg && TUN.pseg.kind === "run" ? 1 : 0))} / ${TUN.FORKS}</b><small>one way goes on, the other is sealed · ${chasers} fighter${chasers === 1 ? "" : "s"} behind you</small>`;
-  const left = Math.max(0, FORT.timeLimit - (time - FORT.t0)); el.innerHTML += `<small>battle time left ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} · deaths ${TUN.deaths} · you respawn at the tunnel entrance</small>`; }
+  const left = Math.max(0, FORT.timeLimit - (time - FORT.t0)); el.innerHTML += `<small>battle time left ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} · if you die you go back to the big battle</small>`; }
 // back to the tunnel entrance (no checkpoints); the chasers are pushed back behind you (the dead ones stay dead)
 function respawnTunnel() {
   TUN.deaths++; const cp = { sg: TUN.start, s: 340 }, p0 = railAt(cp.sg, cp.s), f = norm(sub(railAt(cp.sg, cp.s + 10), p0)), key = PLAYER.key, rk = PLAYER.rockets, rmax = PLAYER.rocketsMax;
