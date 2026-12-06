@@ -173,6 +173,7 @@
   .pic.bomber:after { content: ""; position: absolute; left: 50%; top: 50%; width: 46px; height: 58px; transform: translate(-50%, -50%) rotate(4deg); background: #5d6a55; border-bottom: 6px solid #ff9a3c; border-radius: 6px; }
   .pic.gunship:before { content: ""; position: absolute; left: 50%; top: 50%; width: 96px; height: 50px; transform: translate(-50%, -50%) rotate(-4deg); border-left: 22px solid #5a5560; border-right: 22px solid #5a5560; box-sizing: border-box; border-bottom: 5px solid #ff9a3c; }
   .pic.gunship:after { content: ""; position: absolute; left: 50%; top: 50%; width: 40px; height: 30px; transform: translate(-50%, -50%) rotate(-4deg); background: #3fa7c9; border-top: 6px solid #2c3036; }
+  .testBtn { font: 600 11px system-ui; letter-spacing: .15em; padding: 7px 14px; margin: 0 0 10px; border-radius: 7px; cursor: pointer; border: 1px dashed #ff8ad8; background: rgba(60,10,40,.6); color: #ff8ad8; }
   #crPop { display: none; position: fixed; right: 24px; bottom: 150px; z-index: 6; text-align: right; font: 600 13px/1.6 ui-monospace, Menlo, Consolas, monospace; color: #ffd27a; text-shadow: 0 0 6px #000; pointer-events: none; }
   #crPop small { display: block; color: #9fb7c8; font-size: 10px; letter-spacing: .15em; }
   #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff;
@@ -249,6 +250,7 @@ Fighters respawn at their capital ships while those survive.</p>
 <div class="seg" id="diffRow"><span>BOT</span><button data-v="noob">NOOB</button><button data-v="classic">CLASSIC</button><button data-v="ace">ACE</button></div>
 <div class="btns"><button id="goFight">START FIGHT</button><button id="bParty" class="ghost">PLAY AS A PARTY</button><button class="ghost back">BACK</button></div></div>
 <div class="screen" id="scrHangar"><h1>HANGAR</h1><p class="sub" id="crBal"></p>
+<button id="crTest" class="testBtn">+1000 CREDITS (TEST)</button>
 <div class="seg" id="hgTabs"><button data-v="up">UPGRADES</button><button data-v="ships">SHIPS</button><button data-v="looks">LOOKS</button></div>
 <div id="hgBody"></div>
 <p class="sub hgEarn">EARN CREDITS: KILL 10 · ACE KILL 25 · ASSIST 5 · TURRET 15 · CAPITAL SHIP 150 · DESTROYER 300 · REACTOR 1000<br>WIN BONUS: FIGHT 40 · BIG BATTLE 100 · STAR FORTRESS 500 · NOTHING FOR A LOSS</p>
@@ -2466,6 +2468,8 @@ ecoCards();
 // the battle and fortress screens say which ship you will fly
 function bshipNote() { const k = battleShipKey("L") === TEAM.L.key ? null : ECO.bship;
   for (const el of document.querySelectorAll(".bshipNote")) el.innerHTML = k ? `YOU FLY THE <b>${SHIPS[k].name}</b> · change it in the HANGAR (online battles use the standard ship)` : `YOU FLY YOUR SIDE'S STANDARD SHIP · bought ships can be picked in the HANGAR`; }
+// test button in the hangar: free credits
+document.getElementById("crTest").onclick = () => { ECO.cr += 1000; ecoSave(); blip(1500, .09, "triangle", .06, 2100); drawHangar(); };
 
 var shMenuOpen = false;
 // control settings, kept between visits: I = invert up/down, L = invert left/right (also on the main menu)

@@ -433,6 +433,7 @@ Everything from gametest18, plus money:
   - **SHIPS** — **Interceptor** (1500): fastest and most agile, rapid wing lasers, 2 rockets, but a weak 70 hull. **Bomber** (2500): slow, 150 hull, 4 heavy rockets that do 3× damage to capital ships and turrets. **Gunship** (3000): 130 hull, a nose double cannon and two rear turrets that shoot by themselves at enemies beside or behind you (V takes them over). Bought ships can be picked in Practice, Fight and online free-for-all, and one of them can be set as your big battle / star fortress ship. Online battles always use the standard ship.
   - **LOOKS** — paint, laser colour, engine trail colour, and a name tag colour that other pilots see on the online free-for-all servers.
 - **Saving:** credits and everything you bought are saved in this browser (localStorage).
+- **Test button:** "+1000 CREDITS (TEST)" in the hangar adds 1000 credits per click.
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest19/`
 
