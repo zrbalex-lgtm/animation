@@ -352,6 +352,30 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest13/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest14/`
 
+## GAMETEST 15 — star fortress (`gametest15/`)
+
+- **STAR FORTRESS (main menu):** pick a side (Lancers / Marauders), then **ATTACK** or **DEFEND**.
+- **The battle station:**
+  - A giant armoured sphere (~840 m across) on the defenders' side. Its hull can't be damaged, and touching it destroys you.
+  - It has one opening: a lit channel leading inside, which faces the battlefield.
+  - 80 turrets with 100 hull each. 60 are spread over the side facing the attackers; they fire every 2 s and reach 650 m.
+  - 20 more sit in two rings right around the opening. They aim well, fire every 0.8 s, reach 800 m, and each hit drains 4× the deflector energy.
+  - In the Lancers' white design it is the **HALCYON**; in the Marauders' dark design, the **MONOLITH**.
+- **Defenders:** the station, 2 capital ships, 1 destroyer and 16 fighters. About 40% of the fighters guard the opening.
+- **Attackers:** 2 capital ships, 1 destroyer and 20 fighters. About 30% of the bots are "runners" that dive for the opening.
+- **Capital duels:** on each flank an attacker capital ship faces a defender ship 600 m away. Their turrets and forward launchers fire at each other when no fighter is close.
+- **Win:**
+  - The attackers win as soon as one of their ships flies 120 m deep into the opening.
+  - The defenders win when the attackers have no capital ships and no fighters left, or after 12 minutes.
+- **Respawns:** fighters respawn at their side's capital ships while any survive.
+- **HUD:** both sides' capital ships, the station's turrets, fighter counts, the timer and the distance to the opening. A marker (**▼ OPENING**) shows where it is.
+- After you die, **T** lets you control turrets of your side, including the station's when you defend.
+- In bot-only tests the runners never reached the opening in 4 × 5 minutes.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest15/`
+
+---
+
 ---
 
 ---
