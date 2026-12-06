@@ -398,6 +398,33 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest15/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest16/`
 
+## GAMETEST 17 — missile mode, squadron orders, tunnel respawns (`gametest17/`)
+
+- **Missile mode (right mouse button):** switches between LASERS and MISSILES.
+  - With missiles, **left click** fires a rocket.
+  - **X** switches between **HOMING** and **STRAIGHT**: a straight rocket has no homing at all.
+  - **Tab** or the mouse wheel picks the target: fighters, enemy capital ships, or the reactor in the tunnel. A homing rocket chases exactly that target.
+  - The weapon line above the laser heat shows the mode, the target and its distance. **G** still fires a quick rocket at whatever is in front.
+- **Red square:** it now only marks your missile target in missile mode. In laser mode there's no red square, only the lead diamond for aiming.
+- **Squadron orders (Q, big battles and star fortress):** a panel like the deflector one; the game keeps running.
+  - Pick with 1–6, ↑ ↓ or the mouse wheel. Your side's bots follow the order, including ones that respawn later.
+  - **BALANCED:** each bot does its normal job.
+  - **ATTACK THE CAPITAL SHIPS:** attack runs on the enemy capital ships' hulls.
+  - **HUNT THE FIGHTERS:** chase every enemy fighter.
+  - **DESTROY THE TURRETS:** go for the closest enemy turrets.
+  - **DEFEND OUR CAPITAL:** stay near your capital ship and stop attackers.
+  - Star fortress only: **RUSH THE OPENING** (attackers) or **GUARD THE OPENING** (defenders).
+  - Online, only the host gives orders. Q no longer rolls (use A / D).
+- **Tunnel respawns:**
+  - Dying inside the station sends you back to the last checkpoint after 3 s. Checkpoints are after every right turn at a fork, and the exit shaft once the reactor is hit.
+  - The chasers are pushed back behind you; destroyed ones stay destroyed.
+  - The only ways to lose are time: the battle's 12 minutes run out, or the station explodes with you still inside.
+  - The tunnel display shows the time left and your number of deaths.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest17/`
+
+---
+
 ---
 
 ---
