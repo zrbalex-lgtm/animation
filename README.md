@@ -423,6 +423,12 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest16/`
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest17/`
 
+## GAMETEST 20 — hangar without the test button (`gametest20/`)
+The same game as gametest19 (credits, hangar, upgrades, Interceptor / Bomber / Gunship, looks), but the "+1000 CREDITS (TEST)" button is gone.
+Credits are saved separately from gametest19, so everything starts from 0 and has to be earned.
+
+Play: `https://zrbalex-lgtm.github.io/animation/gametest20/`
+
 ## GAMETEST 19 — credits and the hangar (`gametest19/`)
 Everything from gametest18, plus money:
 - **Earning credits:** a kill gives 10, a kill on an ACE bot 25, and an assist 5 (you hit the ship in its last 8 s but someone else finished it). Also: turret 15, capital ship 150, destroyer 300, fortress reactor 1000.
