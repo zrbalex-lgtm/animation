@@ -426,6 +426,7 @@ Play: `https://zrbalex-lgtm.github.io/animation/gametest17/`
 ## GAMETEST 20 — hangar without the test button (`gametest20/`)
 The same game as gametest19 (credits, hangar, upgrades, Interceptor / Bomber / Gunship, looks), but the "+1000 CREDITS (TEST)" button is gone.
 Credits are saved separately from gametest19, so everything starts from 0 and has to be earned.
+In the star fortress tunnel, 2 fighters (instead of 3) chase you in from the start.
 
 Play: `https://zrbalex-lgtm.github.io/animation/gametest20/`
 

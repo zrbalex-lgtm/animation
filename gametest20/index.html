@@ -1716,7 +1716,7 @@ function startTunnel() {
   PLAYER.rockets = Math.max(2, rk || 0); PLAYER.rocketsMax = Math.max(PLAYER.rocketsMax || PLAYER.def.rockets, 2);   // everyone gets at least 2 rockets for the reactor
   CAM.deathCam = null; CAM.p = PLAYER.p.map((v, i) => v - f[i] * 14 + PLAYER.u[i] * 4); input.mx = input.my = 0;
   TUN.cp = { sg: TUN.start, s: 340 };
-  for (const s of [150, 90, 30]) tunChaser(TUN.start, s);
+  for (const s of [150, 70]) tunChaser(TUN.start, s);   /* 2 fighters chase you into the tunnel */
   blast(PLAYER.p.map((v, i) => v - f[i] * 30), 8, time); toast("INSIDE THE STATION — FIND THE REACTOR. 5 FORKS: ONE WAY GOES ON, THE OTHER IS SEALED");
 }
 function tunChaser(sg, s) { const p = railAt(sg, s), f = norm(sub(railAt(sg, s + 8), p)), b = makeShip(TEAM[FORT.dfn].key, p, f, true); b.team = FORT.dfn; b.netId = "chaser" + (++TUN.chased);
