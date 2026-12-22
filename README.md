@@ -1,8 +1,9 @@
 # animation
 
 ## PERIODIC TABLE (`elements/`)
-A clean, interactive periodic table of all 118 elements in a single HTML file, no libraries. Hover to preview, click to pin,
-arrow keys to move, search by name, symbol or number, and highlight a category from the legend. Follows the system light/dark theme.
+A clean, interactive periodic table of all 118 elements in a single HTML file, no libraries. Hover to preview; click to zoom
+into a card with facts, data and an electron-shell diagram (arrow keys step through elements, Esc closes). Search by name, symbol
+or number, highlight a category from the legend, and switch dark mode on or off (the choice is remembered).
 
 Open: `https://zrbalex-lgtm.github.io/animation/elements/` (`#Fe` links straight to an element).
 

@@ -5,16 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Periodic Table of the Elements</title>
+<script>
+  // Set the theme before the first paint: the saved choice, otherwise the system setting
+  (() => {
+    let theme = null;
+    try { theme = localStorage.getItem("elements-theme"); } catch {}
+    if (theme !== "dark" && theme !== "light") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
 <style>
   :root {
+    color-scheme: light;
     --bg: #fff; --ink: #16181d; --muted: #5d636e; --line: #d9dce1;
     --tint-l: .93; --tint-c: .055; --hover-l: .86; --swatch-l: .78;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #131519; --ink: #eef0f3; --muted: #a0a6b1; --line: #343841;
-      --tint-l: .33; --tint-c: .055; --hover-l: .42; --swatch-l: .58;
-    }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #131519; --ink: #eef0f3; --muted: #a0a6b1; --line: #343841;
+    --tint-l: .33; --tint-c: .055; --hover-l: .42; --swatch-l: .58;
   }
   /* Category hue (--h) and chroma multiplier (--k) */
   .c0 { --h: 25;  --k: 1.1 } .c1 { --h: 65;  --k: 1.1 } .c2 { --h: 255; --k: .5 } .c3 { --h: 215; --k: .9 }
@@ -85,9 +94,43 @@
   .note { margin: 14px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-  /* Below this width the details no longer fit in the gap, so they move above the table */
+  .tools { display: flex; align-items: center; gap: 20px; }
+  #theme { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0; background: none; border: 0; font-size: 14px; cursor: pointer; white-space: nowrap; }
+  #theme i { width: 40px; height: 24px; padding: 3px; border-radius: 12px; background: var(--muted); }
+  #theme i::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--bg); transition: transform .18s; }
+  #theme[aria-checked="true"] i { background: var(--ink); }
+  #theme[aria-checked="true"] i::before { transform: translateX(16px); }
+
+  /* Zoomed element card */
+  #card {
+    width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 12px;
+    color: var(--ink); background: oklch(var(--tint-l) calc(var(--tint-c) * var(--k)) var(--h));
+    overflow: auto; overscroll-behavior: contain; transform-origin: 0 0;
+  }
+  #card::backdrop { background: rgb(0 0 0 / .55); }
+  #card .in { display: grid; grid-template-columns: 280px 1fr; gap: 12px 40px; padding: 28px 32px 32px; }
+  #card .bar { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+  #card .bar span { margin-right: auto; font-size: 20px; }
+  #card .bar button { height: 40px; min-width: 40px; padding: 0 12px; background: none; border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); border-radius: 6px; font-size: 14px; cursor: pointer; }
+  #card .bar button:hover:not(:disabled) { border-color: var(--ink); }
+  #card .bar button:disabled { opacity: .4; cursor: default; }
+  #card .big { font-size: 128px; font-weight: 600; line-height: .95; letter-spacing: -.03em; }
+  #card h2 { margin: 10px 0 2px; font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  #card .cat { margin: 0; font-size: 16px; }
+  #card svg { display: block; width: 100%; max-width: 240px; margin-top: 20px; }
+  #card .shells { margin: 6px 0 0; font-size: 13px; }
+  #card h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+  #card ul { margin: 0 0 26px; padding: 0; list-style: none; }
+  #card li { font-size: 18px; line-height: 1.45; max-width: 60ch; }
+  #card li + li { margin-top: 12px; }
+  #card dl { gap: 14px 18px; }
+  #card dt, #card .shells { color: color-mix(in srgb, var(--ink) 76%, transparent); }
+  #card dt { font-size: 13px; } #card dd { font-size: 16px; }
+  .el.away { visibility: hidden; }
+
+  /* Below this width the details no longer fit in the gap, so they are only shown in the card */
   @media (max-width: 1180px) {
-    #info { margin: 0 0 20px; }
+    #info { display: none; }
     .el .m { display: none; }
     .el { aspect-ratio: 1; }
     .range { font-size: 10px; }
@@ -95,28 +138,35 @@
   @media (max-width: 760px) {
     main { padding: 18px 16px 32px; }
     #search { width: 100%; }
-    #info { grid-template-columns: 1fr; gap: 14px; min-height: 330px; align-content: start; }
-    #info .id { display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; }
-    #info .big { grid-row: 1 / 3; font-size: 60px; min-width: 84px; }
-    #info h2 { margin: 0; align-self: end; } #info .cat { align-self: start; }
-    dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tools { width: 100%; flex-direction: column-reverse; align-items: stretch; gap: 8px; }
+    #theme { justify-content: space-between; }
+    #card .in { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 16px 20px 24px; }
+    #card .id { display: grid; grid-template-columns: 1fr 130px; column-gap: 16px; align-content: start; }
+    #card .big { font-size: 84px; } #card h2 { font-size: 24px; }
+    #card .atom { grid-column: 2; grid-row: 1 / 4; } #card svg { margin: 0; }
+    #card .big, #card h2, #card .cat { grid-column: 1; }
+    #card dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #scroll { overflow-x: auto; margin: 0 -16px; padding: 4px 16px 10px; }
     #table { width: 860px; }
     .el .s { font-size: 18px; }
   }
-  @media (prefers-reduced-motion: reduce) { .el { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .el, #theme i::before { transition: none; } }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>Periodic Table</h1>
+    <div class="tools">
+    <button id="theme" type="button" role="switch" aria-checked="false"><span>Dark mode</span><i></i></button>
     <input id="search" type="search" placeholder="Name, symbol or number" aria-label="Search elements" autocomplete="off" spellcheck="false">
+    </div>
   </header>
   <section id="info" aria-label="Element details"></section>
   <div id="scroll"><div id="table" role="group" aria-label="Elements"></div></div>
   <div id="legend" role="group" aria-label="Highlight a category"></div>
   <p class="note">Masses in brackets are mass numbers of a long-lived isotope, for elements with no standard atomic weight. State and density are for 25 °C (carbon as graphite, phosphorus as white phosphorus). Categories of elements 109–118 are predicted.</p>
+  <dialog id="card" aria-labelledby="card-name"></dialog>
   <div id="status" class="sr" role="status"></div>
 </main>
 <script>
@@ -261,6 +311,128 @@ const ELEMENTS = [
   return { z, symbol, name, mass, cat, group, period, block, config, en, melt, boil, subl, density, state, year, row, col };
 });
 
+// Two facts per element, keyed by symbol
+const FACTS = {
+  H: ["The most common element in the universe: roughly three quarters of all ordinary matter by mass.", "The Sun shines by fusing about 600 million tonnes of hydrogen into helium every second."],
+  He: ["It was spotted in sunlight in 1868, before anyone had found it on Earth. The name comes from Helios, the Greek Sun god.", "It is the only element that will not freeze at normal pressure, however cold it gets."],
+  Li: ["The lightest metal. It floats on water while reacting with it.", "It carries the charge in the batteries of phones, laptops and electric cars."],
+  Be: ["The mirrors of the James Webb Space Telescope are made of gold-coated beryllium.", "Emeralds and aquamarines are beryllium minerals, but the metal's dust is very toxic to breathe."],
+  B: ["Boron in borosilicate glass lets lab beakers and oven dishes survive sudden changes of temperature.", "It burns with a bright green flame."],
+  C: ["Diamond and pencil graphite are both pure carbon. Only the arrangement of the atoms differs.", "It forms more known compounds than almost any other element, which makes it the backbone of life."],
+  N: ["It makes up 78% of the air you breathe, but your body cannot use it directly from the air.", "Liquid nitrogen is cold enough, at about −196 °C, to freeze a flower solid in seconds."],
+  O: ["The most common element in Earth's crust, bound up in rocks and minerals.", "Liquid oxygen is pale blue and is attracted to magnets."],
+  F: ["The most reactive of all elements: it can set fire to things like brick and even water.", "Its compounds protect teeth in toothpaste and make non-stick coatings."],
+  Ne: ["True neon signs glow red-orange. Other colours use different gases or coated tubes.", "It forms no known stable compounds with other elements."],
+  Na: ["A soft metal that can be cut with a knife and reacts violently with water.", "Together with chlorine, a poisonous gas, it makes ordinary table salt."],
+  Mg: ["It burns with a blinding white light and was used in early photographic flashes.", "Every green plant needs it: a magnesium atom sits at the centre of each chlorophyll molecule."],
+  Al: ["In the mid-1800s it was more precious than gold, because it was so hard to extract.", "Recycling it takes only about 5% of the energy needed to make it from ore."],
+  Si: ["The second most common element in Earth's crust, after oxygen. Sand is mostly silicon and oxygen.", "Computer chips are cut from silicon crystals purified to better than 99.9999999%."],
+  P: ["Hennig Brand discovered it in 1669 while boiling down large amounts of urine in search of gold.", "White phosphorus glows in the dark and can catch fire by itself in air."],
+  S: ["It is the \"brimstone\" of old texts, and it burns with a blue flame.", "Pure sulfur has almost no smell. The rotten-egg stink comes from hydrogen sulfide."],
+  Cl: ["A yellow-green poisonous gas, yet tiny amounts keep drinking water and pools safe.", "Its name comes from the Greek word for pale green."],
+  Ar: ["It makes up almost 1% of the air, over twenty times more than carbon dioxide.", "Its name means \"lazy\" in Greek, because it hardly reacts with anything."],
+  K: ["Bananas are slightly radioactive because of the natural potassium-40 they contain.", "Its symbol comes from kalium. It burns with a lilac flame."],
+  Ca: ["The most common metal in your body, mostly stored in bones and teeth.", "Chalk, marble, limestone and seashells are all mainly calcium carbonate."],
+  Sc: ["Mendeleev predicted it in 1871, eight years before it was discovered.", "A small amount makes aluminium alloys much stronger, for example in bike frames and aircraft parts."],
+  Ti: ["As strong as many steels but only a little over half the weight.", "Bone bonds to it well, so it is used for hip joints and dental implants."],
+  V: ["Named after Vanadís, another name for the Norse goddess Freyja, because of its colourful compounds.", "Henry Ford's Model T used tough vanadium steel."],
+  Cr: ["It gives rubies their red and emeralds their green.", "Stainless steel stays shiny because chromium forms a thin invisible layer that protects it."],
+  Mn: ["Lumps rich in manganese grow on the deep sea floor, only millimetres in a million years.", "Nearly all steel contains some, because it makes the metal tougher."],
+  Fe: ["Most of Earth's core is iron, and its movement creates the planet's magnetic field.", "The iron in your blood carries oxygen and gives blood its red colour."],
+  Co: ["Named after kobolds, the goblins German miners blamed for troublesome ore.", "It has coloured glass and porcelain deep blue for thousands of years."],
+  Ni: ["Its name comes from Kupfernickel, \"copper demon\", the miners' name for an ore that gave no copper.", "Many iron meteorites contain it, and some of the oldest iron objects were made from them."],
+  Cu: ["One of the few metals with a colour of its own. Most others are silvery or grey.", "The Statue of Liberty is copper. Its green colour is a natural coating formed by air and weather."],
+  Zn: ["A thin zinc coating stops steel from rusting. This is called galvanising.", "Brass, used for trumpets and door handles, is a mix of copper and zinc."],
+  Ga: ["It melts in your hand, at just under 30 °C.", "Mendeleev predicted it and called it eka-aluminium. Its compounds are now used in LEDs."],
+  Ge: ["Named after Germany by its discoverer, Clemens Winkler.", "The first transistor, built in 1947, was made with germanium, not silicon."],
+  As: ["Known as the \"king of poisons\", because it was hard to detect until a test was invented in 1836.", "When heated at normal pressure it turns straight from solid to gas."],
+  Se: ["Named after Selene, the Greek goddess of the Moon.", "You need a tiny amount to stay healthy, but too much is toxic. Brazil nuts are very rich in it."],
+  Br: ["One of only two elements that are liquid at room temperature. The other is mercury.", "Its name comes from the Greek word for stench."],
+  Kr: ["From 1960 to 1983, the metre was defined by the light of krypton atoms.", "Its name means \"hidden\", because it is so rare in the air."],
+  Rb: ["It catches fire by itself in air and explodes in water.", "Rubidium atomic clocks help keep navigation satellites on time."],
+  Sr: ["It gives fireworks and flares their bright red colour.", "Named after Strontian, a village in Scotland."],
+  Y: ["Four elements are named after the Swedish village of Ytterby: yttrium, terbium, erbium and ytterbium.", "It helped create the red in old colour TV screens."],
+  Zr: ["Cubic zirconia, a popular diamond lookalike, is zirconium oxide.", "It lets neutrons pass easily, so it wraps the fuel in nuclear reactors."],
+  Nb: ["Named after Niobe, daughter of Tantalus, because it is so similar to tantalum.", "Superconducting niobium-titanium wire makes the strong magnets in MRI scanners."],
+  Mo: ["Its name comes from the Greek word for lead, because its ore was mistaken for lead ore.", "Bacteria need it to turn nitrogen from the air into a form plants can use."],
+  Tc: ["The first element to be produced artificially. Its name means \"artificial\" in Greek.", "It has no stable form, but one short-lived version is used in millions of medical scans a year."],
+  Ru: ["Named after Ruthenia, a Latin name for a region that included Russia.", "A thin layer of it helped hard drives store far more data."],
+  Rh: ["One of the rarest and most expensive metals, often costing more than gold.", "Most of it goes into catalytic converters, which clean car exhaust."],
+  Pd: ["It can soak up around 900 times its own volume of hydrogen.", "Named after the asteroid Pallas, which had been discovered shortly before."],
+  Ag: ["The best conductor of electricity and heat of all metals.", "Argentina is named after it, from the Latin argentum."],
+  Cd: ["Cadmium yellow and orange were favourite paints of Claude Monet.", "It is toxic, so its use in batteries and paints is now restricted in many countries."],
+  In: ["Named after the indigo-blue line in its light, not after India.", "Touchscreens use a transparent layer of indium tin oxide. The metal \"cries\" when you bend it."],
+  Sn: ["In the cold, shiny white tin can slowly crumble into grey powder, known as \"tin pest\".", "Mixed with copper it makes bronze, the metal that gave the Bronze Age its name."],
+  Sb: ["Ancient Egyptians used its black mineral as eye make-up.", "Its symbol comes from the Latin stibium."],
+  Te: ["People exposed to even small amounts can have garlic breath for weeks.", "It is one of the few elements that gold is found combined with in nature."],
+  I: ["When warmed, its dark crystals give off a beautiful violet vapour. Its name means \"violet\" in Greek.", "Your thyroid gland needs it, which is why it is added to table salt."],
+  Xe: ["Xenon ion engines have powered spacecraft such as Dawn, which visited two bodies in the asteroid belt.", "In 1962 it became the first noble gas shown to form a compound."],
+  Cs: ["The second is defined by it: 9,192,631,770 cycles of radiation from a caesium atom.", "It melts at about 28 °C and explodes on contact with water."],
+  Ba: ["It gives fireworks their green colour.", "Patients swallow a harmless barium compound so that their stomach shows up on X-rays."],
+  La: ["Its name means \"to lie hidden\" in Greek, because it hid inside another mineral.", "It is used in high-quality camera lenses and in hybrid car batteries."],
+  Ce: ["The most common of the rare earths, more abundant in Earth's crust than lead.", "Lighter \"flints\" contain it, because it throws sparks when scraped."],
+  Pr: ["Its name means \"green twin\". Its twin is neodymium: both were split from one supposed element.", "It colours the protective glasses used by glassblowers."],
+  Nd: ["It makes the strongest common permanent magnets, found in headphones and electric motors.", "Its name means \"new twin\" in Greek."],
+  Pm: ["Named after Prometheus, who stole fire from the gods in Greek myth.", "All its forms are radioactive. Only a tiny amount exists naturally in Earth's crust at any time."],
+  Sm: ["Named after the mineral samarskite, and so indirectly after the Russian mining engineer Samarsky.", "Samarium-cobalt magnets keep working at high temperatures."],
+  Eu: ["Named after Europe. Its glow under ultraviolet light helps protect euro banknotes from forgery.", "It is one of the most reactive rare earths and tarnishes quickly in air."],
+  Gd: ["It is strongly magnetic when cold, but loses this at about 20 °C, near room temperature.", "Its compounds are injected to make details clearer in MRI scans."],
+  Tb: ["One of the four elements named after the Swedish village of Ytterby.", "It produces the green glow in some lamps and screens."],
+  Dy: ["Its name means \"hard to get\" in Greek.", "It helps magnets in electric cars and wind turbines keep their strength when hot."],
+  Ho: ["Named after Stockholm (Holmia in Latin).", "Its atoms have the largest magnetic moment of any natural element."],
+  Er: ["It amplifies light signals in the fibre-optic cables that carry the internet.", "It tints glass and ceramics pink."],
+  Tm: ["Named after Thule, an ancient name for a land in the far north.", "One of the rarest of the rare earths, used in portable X-ray sources and lasers."],
+  Yb: ["The fourth element named after Ytterby in Sweden.", "Some of the most precise clocks in the world use ytterbium atoms."],
+  Lu: ["Named after Lutetia, the Latin name for Paris.", "It is one of the hardest and densest rare-earth metals."],
+  Hf: ["Named after Hafnia, the Latin name for Copenhagen, where it was discovered.", "It absorbs neutrons well, so it is used in control rods of nuclear reactors."],
+  Ta: ["Named after Tantalus, who in Greek myth could never reach the water around him.", "Tiny tantalum capacitors are found in phones and many other electronics."],
+  W: ["It has the highest melting point of all metals, above 3,400 °C. Old light bulbs glowed with tungsten wire.", "Its symbol comes from Wolfram, still its name in German. \"Tungsten\" is Swedish for \"heavy stone\"."],
+  Re: ["The last stable element to be discovered, named after the river Rhine.", "It helps jet engine blades survive extreme heat."],
+  Os: ["The densest natural element: a litre of it would weigh about 22.6 kg.", "Its name means \"smell\", because its oxide has a sharp odour."],
+  Ir: ["A thin layer rich in iridium marks the asteroid impact linked to the end of the dinosaurs.", "It is one of the most corrosion-resistant metals known."],
+  Pt: ["Its name comes from the Spanish for \"little silver\".", "All the platinum ever mined would fit in an average house."],
+  Au: ["One gram can be beaten into a sheet of about one square metre.", "Nearly all the gold ever mined still exists. It would fit in a cube about 22 metres wide."],
+  Hg: ["The only metal that is liquid at room temperature. Lead floats on it.", "Its symbol comes from hydrargyrum, \"liquid silver\". Its vapour is poisonous."],
+  Tl: ["Its name means \"green shoot\", after the bright green line in its light.", "It is very toxic and was once used as rat poison."],
+  Pb: ["The Romans made water pipes from it. The word \"plumber\" comes from its Latin name, plumbum.", "It is the final stop for natural uranium, which slowly decays into lead."],
+  Bi: ["Its crystals form rainbow-coloured staircases, tinted by a thin layer of oxide.", "It is very slightly radioactive, with a half-life over a billion times the age of the universe."],
+  Po: ["Discovered by Marie and Pierre Curie and named after Poland, her homeland.", "It is so radioactive that a small sample heats itself up."],
+  At: ["The rarest natural element: less than about 30 grams is thought to exist in Earth's crust at any time.", "Nobody has seen a visible piece, because its own radioactivity would vaporise it."],
+  Rn: ["A radioactive gas that seeps out of the ground and can collect in cellars.", "It is the second leading cause of lung cancer after smoking, so homes in some areas are tested for it."],
+  Fr: ["The last element discovered in nature rather than made in a lab. Marguerite Perey found it in 1939.", "Its longest-lived form halves in about 22 minutes."],
+  Ra: ["It was once painted on watch hands to make them glow in the dark, which made many factory workers ill.", "The Curies processed tonnes of ore to obtain about a tenth of a gram of radium chloride."],
+  Ac: ["It glows pale blue in the dark, because its radiation excites the air around it.", "Its name means \"ray\" in Greek."],
+  Th: ["Named after Thor, the Norse god of thunder.", "It is more common than uranium and could be used as nuclear fuel."],
+  Pa: ["Its name means \"before actinium\", because it decays into actinium.", "It is one of the rarest and most expensive natural elements."],
+  U: ["Named after the planet Uranus, which had been discovered eight years earlier.", "One kilogram of uranium-235 can release as much energy as well over a thousand tonnes of coal."],
+  Np: ["The first element beyond uranium, named after Neptune, the next planet out.", "It was first made in 1940 in Berkeley, California."],
+  Pu: ["Named after Pluto, which was still counted as a planet.", "Its heat powers the Voyager probes and the Curiosity and Perseverance rovers on Mars."],
+  Am: ["Many household smoke detectors contain a tiny amount of it.", "Named after the Americas, just as europium above it is named after Europe."],
+  Cm: ["Named after Marie and Pierre Curie.", "It is so radioactive that larger pieces glow purple in the dark."],
+  Bk: ["Named after Berkeley, California, where it was first made.", "In 2009, 22 milligrams of it were used to create element 117."],
+  Cf: ["It gives off so many neutrons that it is used to help start nuclear reactors.", "It is among the most expensive materials ever sold, at millions of dollars per gram."],
+  Es: ["Found in the debris of the first hydrogen bomb test in 1952, and kept secret for years.", "Named after Albert Einstein."],
+  Fm: ["Also discovered in the debris of the first hydrogen bomb test.", "Named after Enrico Fermi, who built the first nuclear reactor."],
+  Md: ["Named after Dmitri Mendeleev, father of the periodic table.", "The first experiment produced only 17 atoms of it."],
+  No: ["Named after Alfred Nobel, founder of the Nobel Prizes.", "Teams in Sweden, the USA and the Soviet Union argued for years over who found it first."],
+  Lr: ["Named after Ernest Lawrence, inventor of the cyclotron, a machine that speeds up particles.", "It is the last of the actinides."],
+  Rf: ["Named after Ernest Rutherford, who discovered the atomic nucleus.", "During the Cold War, Soviet and American scientists used different names for it."],
+  Db: ["Named after Dubna, the Russian town with a famous nuclear research institute.", "Its most stable known form lasts for about a day."],
+  Sg: ["Named after Glenn Seaborg, who was still alive when the name was proposed.", "Seaborg helped discover ten elements, including plutonium."],
+  Bh: ["Named after Niels Bohr, who worked out how electrons are arranged in atoms.", "Only small numbers of its atoms have ever been made."],
+  Hs: ["Named after the German state of Hesse, home of the laboratory that discovered it.", "Chemists have studied it using just a handful of atoms."],
+  Mt: ["Named after Lise Meitner, who helped explain nuclear fission.", "The first experiment, in 1982, produced a single atom."],
+  Ds: ["Named after Darmstadt in Germany, where it was first made.", "It was created by firing nickel atoms at lead."],
+  Rg: ["Named after Wilhelm Röntgen, who discovered X-rays in 1895.", "It was discovered in December 1994, only weeks after darmstadtium."],
+  Cn: ["Named after Nicolaus Copernicus, who placed the Sun at the centre of the solar system.", "Experiments suggest it evaporates very easily, like its neighbour mercury."],
+  Nh: ["The first element discovered in Asia. Nihon is a Japanese name for Japan.", "The Japanese team recorded only three atoms in about nine years of experiments."],
+  Fl: ["Named after the Flerov Laboratory in Dubna, Russia.", "It was made by firing calcium atoms at plutonium."],
+  Mc: ["Named after the Moscow region, where Dubna is located.", "It decays into nihonium within a fraction of a second."],
+  Lv: ["Named after the Lawrence Livermore National Laboratory in California.", "It was made by firing calcium atoms at curium."],
+  Ts: ["Named after the US state of Tennessee.", "It is the most recently discovered element, first made in 2010."],
+  Og: ["The heaviest element known. Only a few atoms have ever been made.", "Named after Yuri Oganessian, who was alive to see it, a rare honour shared with Glenn Seaborg."]
+};
+
 const $ = id => document.getElementById(id);
 const table = $("table"), info = $("info"), search = $("search"), legend = $("legend");
 const narrow = matchMedia("(max-width: 1180px)");
@@ -276,7 +448,7 @@ for (const e of ELEMENTS) {
   b.tabIndex = -1;
   b.setAttribute("aria-label", `${e.z} ${e.name}, ${e.symbol}`);
   b.innerHTML = `<span class="n">${e.z}</span><span class="s">${e.symbol}</span><span class="m">${e.mass}</span>`;
-  b.addEventListener("click", () => select(e));
+  b.addEventListener("click", () => { select(e); openCard(); });
   b.addEventListener("pointerenter", ev => { if (ev.pointerType === "mouse") show(e); });
   e.node = b;
   table.append(b);
@@ -299,7 +471,7 @@ const num = v => String(v).replace("-", "\u2212");
 const temp = v => v === null ? "\u2014" : num(v) + " °C";
 const formatConfig = c => c.replace(/(\d[spdf])(\d+)/g, "$1<sup>$2</sup>");
 
-function show(e) {
+function dataList(e) {
   const facts = [
     ["Atomic number", e.z],
     ["Atomic mass", e.mass],
@@ -312,12 +484,15 @@ function show(e) {
     ["Discovered", e.year ?? "Before 1600"],
     ["Electron configuration", formatConfig(e.config), true]
   ];
-  info.innerHTML =
-    `<div class="id"><div class="big">${e.symbol}</div><h2>${e.name}</h2><p class="cat">${CATEGORIES[e.cat][1]}</p></div>` +
-    "<dl>" + facts.map(([k, v, wide]) => `<div${wide ? ' class="wide"' : ""}><dt>${k}</dt><dd>${v}</dd></div>`).join("") + "</dl>";
+  return "<dl>" + facts.map(([k, v, wide]) => `<div${wide ? ' class="wide"' : ""}><dt>${k}</dt><dd>${v}</dd></div>`).join("") + "</dl>";
 }
 
-function select(e, updateHash = true) {
+function show(e) {
+  info.innerHTML =
+    `<div class="id"><div class="big">${e.symbol}</div><h2>${e.name}</h2><p class="cat">${CATEGORIES[e.cat][1]}</p></div>` + dataList(e);
+}
+
+function select(e) {
   if (selected) {
     selected.node.classList.remove("on");
     selected.node.removeAttribute("aria-current");
@@ -328,8 +503,120 @@ function select(e, updateHash = true) {
   e.node.setAttribute("aria-current", "true");
   e.node.tabIndex = 0;
   show(e);
-  if (updateHash) history.replaceState(null, "", "#" + e.symbol);
 }
+
+// ---------- Zoomed card ----------
+const card = $("card");
+const CORES = { He: [2], Ne: [2, 8], Ar: [2, 8, 8], Kr: [2, 8, 18, 8], Xe: [2, 8, 18, 18, 8], Rn: [2, 8, 18, 32, 18, 8] };
+
+// Electrons per shell, derived from the configuration
+function shells(e) {
+  const core = e.config.match(/^\[(\w+)\]/);
+  const out = core ? [...CORES[core[1]]] : [];
+  for (const [, n, count] of e.config.matchAll(/(\d)[spdf](\d+)/g)) out[n - 1] = (out[n - 1] || 0) + +count;
+  return out;
+}
+
+function atomSvg(e) {
+  const counts = shells(e), step = 84 / counts.length;
+  let s = "";
+  counts.forEach((count, i) => {
+    const r = 28 + step * (i + 1);
+    s += `<circle cx="120" cy="120" r="${r}" fill="none" stroke="currentColor" stroke-opacity=".3"/>`;
+    for (let k = 0; k < count; k++) {
+      const a = 2 * Math.PI * k / count - Math.PI / 2;
+      s += `<circle cx="${(120 + r * Math.cos(a)).toFixed(1)}" cy="${(120 + r * Math.sin(a)).toFixed(1)}" r="3.4" fill="currentColor"/>`;
+    }
+  });
+  return `<svg viewBox="0 0 240 240" role="img" aria-label="Electrons per shell: ${counts.join(", ")}">${s}` +
+    `<circle cx="120" cy="120" r="24" fill="currentColor"/><text x="120" y="127" text-anchor="middle" font-size="20" font-weight="600" fill="var(--bg)">${e.z}</text></svg>`;
+}
+
+function fillCard() {
+  const e = selected;
+  card.className = "c" + e.cat;
+  card.innerHTML = `<div class="in">
+    <div class="bar"><span>${e.z}</span>
+      <button type="button" data-step="-1"${e.z === 1 ? " disabled" : ""}>Previous</button>
+      <button type="button" data-step="1"${e.z === ELEMENTS.length ? " disabled" : ""}>Next</button>
+      <button type="button" data-close>Close</button></div>
+    <div class="id"><div class="big">${e.symbol}</div><h2 id="card-name">${e.name}</h2><p class="cat">${CATEGORIES[e.cat][1]}</p>
+      <div class="atom">${atomSvg(e)}<p class="shells">Electrons per shell: ${shells(e).join(", ")}</p></div></div>
+    <div><h3>Facts</h3><ul>${FACTS[e.symbol].map(f => `<li>${f}</li>`).join("")}</ul><h3>Data</h3>${dataList(e)}</div>
+  </div>`;
+  card.scrollTop = 0;
+  history.replaceState(null, "", "#" + e.symbol);
+}
+
+// Animate the card between its own place and the table cell of the selected element
+function zoom(opening) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve();
+  const from = selected.node.getBoundingClientRect(), to = card.getBoundingClientRect();
+  const small = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+  const direction = opening ? "normal" : "reverse";
+  const duration = opening ? 340 : 220;
+  card.firstElementChild.animate([{ opacity: 0 }, { opacity: 0, offset: .1 }, { opacity: 1 }], { duration, direction, fill: "both" });
+  card.animate([{ opacity: 0 }, { opacity: 1 }], { duration, direction, pseudoElement: "::backdrop", fill: "both" });
+  return card.animate([{ transform: small }, { transform: "none" }],
+    { duration, direction, easing: "cubic-bezier(.2, .8, .2, 1)", fill: opening ? "none" : "both" }).finished;
+}
+
+let closing = false;
+function openCard(animate = true) {
+  if (card.open) return;
+  fillCard();
+  card.showModal();
+  card.querySelector("[data-close]").focus({ preventScroll: true });
+  if (animate) zoom(true);
+  selected.node.classList.add("away");
+}
+async function closeCard() {
+  if (closing || !card.open) return;
+  closing = true;
+  card.scrollTop = 0;
+  try { await zoom(false); } catch {}
+  card.close();
+  for (const a of card.getAnimations({ subtree: true })) a.cancel();
+  selected.node.classList.remove("away");
+  selected.node.focus({ preventScroll: true });
+  history.replaceState(null, "", location.pathname + location.search);
+  closing = false;
+}
+function stepCard(d) {
+  const next = ELEMENTS[selected.z - 1 + d];
+  if (!next || closing) return;
+  selected.node.classList.remove("away");
+  select(next);
+  next.node.classList.add("away");
+  if (narrow.matches) scrollTableTo(next);
+  fillCard();
+  // Keep keyboard focus on the button that was used
+  const b = card.querySelector(`[data-step="${d}"]`);
+  (b.disabled ? card.querySelector("[data-close]") : b).focus({ preventScroll: true });
+}
+card.addEventListener("click", ev => {
+  const step = ev.target.closest("[data-step]");
+  if (step) stepCard(+step.dataset.step);
+  else if (ev.target === card || ev.target.closest("[data-close]")) closeCard();
+});
+card.addEventListener("cancel", ev => { ev.preventDefault(); closeCard(); });
+card.addEventListener("keydown", ev => {
+  if (ev.key === "ArrowLeft") stepCard(-1);
+  if (ev.key === "ArrowRight") stepCard(1);
+});
+
+// ---------- Dark mode switch ----------
+const themeButton = $("theme");
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeButton.setAttribute("aria-checked", String(theme === "dark"));
+}
+setTheme(document.documentElement.dataset.theme);
+themeButton.addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  setTheme(theme);
+  try { localStorage.setItem("elements-theme", theme); } catch {}
+});
 
 // ---------- Arrow-key navigation ----------
 table.addEventListener("keydown", ev => {
@@ -373,7 +660,7 @@ function scrollTableTo(e) {
 }
 search.addEventListener("keydown", ev => {
   if (ev.key === "Escape") { search.value = ""; filter(); }
-  if (ev.key === "Enter" && filter()) { selected.node.focus({ preventScroll: true }); reveal(selected); }
+  if (ev.key === "Enter" && filter()) { ev.preventDefault(); reveal(selected); openCard(); }
 });
 CATEGORIES.forEach(([label], i) => {
   const b = document.createElement("button");
@@ -389,21 +676,19 @@ CATEGORIES.forEach(([label], i) => {
   legend.append(b);
 });
 
-// ---------- Layout: details inside the table gap on wide screens, above it on narrow ones ----------
-function place() {
-  if (narrow.matches) $("scroll").before(info); else table.prepend(info);
-}
-narrow.addEventListener("change", place);
-place();
+// The hover preview lives in the empty space of the table
+table.prepend(info);
 
 // ---------- Deep links such as #Fe ----------
 function fromHash() {
   const s = decodeURIComponent(location.hash.slice(1)).toLowerCase();
   return ELEMENTS.find(e => e.symbol.toLowerCase() === s);
 }
-addEventListener("hashchange", () => { const e = fromHash(); if (e) select(e, false); });
-select(fromHash() || ELEMENTS[0], false);
-if (narrow.matches && location.hash) scrollTableTo(selected);
+addEventListener("hashchange", () => { const e = fromHash(); if (!e) return;
+  if (card.open) stepCard(e.z - selected.z); else { select(e); openCard(); }
+});
+select(fromHash() || ELEMENTS[0]);
+if (fromHash()) { if (narrow.matches) scrollTableTo(selected); openCard(false); }
 </script>
 </body>
 </html>
