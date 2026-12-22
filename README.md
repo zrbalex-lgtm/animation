@@ -1,5 +1,12 @@
 # animation
 
+## GAME CENTER (`game-center/`)
+A colourful game portal in the style of the big browser-game sites: a dense grid of game tiles with search and categories.
+Only **Mine Clone** is playable so far (`game-center/mineclone/`, a Minecraft-style survival game with bots, enchanting and
+superweapons); the other tiles are placeholders marked "Soon".
+
+Open: `https://zrbalex-lgtm.github.io/animation/game-center/` · play directly: `https://zrbalex-lgtm.github.io/animation/game-center/mineclone/`
+
 ## PERIODIC TABLE (`elements/`)
 A clean, interactive periodic table of all 118 elements in a single HTML file, no libraries. Hover to preview; click to zoom
 into a card with facts, data and an electron-shell diagram (arrow keys step through elements, Esc closes). Search by name, symbol

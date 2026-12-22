@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Game Center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg1: #bfe3ff;
+    --bg2: #e9f4ff;
+    --ink: #002b50;
+    --muted: #5d7a95;
+    --card: #ffffff;
+    --accent: #009cff;
+    --tile: 94px;
+    --gap: 16px;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: 'Nunito', system-ui, sans-serif;
+    color: var(--ink);
+    background: linear-gradient(180deg, var(--bg1) 0%, var(--bg2) 420px, var(--bg2) 100%) fixed;
+    padding: 16px;
+  }
+  /* The whole page is one dense grid of tiles, like the big game sites */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, var(--tile));
+    grid-auto-rows: var(--tile);
+    grid-auto-flow: dense;
+    gap: var(--gap);
+    justify-content: center;
+    max-width: 1500px;
+    margin: 0 auto;
+  }
+  .tile {
+    position: relative;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--card);
+    box-shadow: 0 6px 12px rgba(0, 43, 80, 0.12);
+    cursor: pointer;
+    transition: transform 0.18s cubic-bezier(.2,.8,.3,1.4), box-shadow 0.18s;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+  }
+  .tile:hover, .tile:focus-visible { transform: scale(1.06); box-shadow: 0 12px 24px rgba(0, 43, 80, 0.24); z-index: 2; outline: none; }
+  .tile.big { grid-column: span 2; grid-row: span 2; }
+  .tile.huge { grid-column: span 3; grid-row: span 3; }
+  .tile canvas, .tile .art { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tile canvas { image-rendering: pixelated; }
+  .tile .name {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 18px 10px 8px;
+    font-weight: 900; font-size: 13px; color: #fff;
+    background: linear-gradient(transparent, rgba(0, 20, 40, 0.75));
+    opacity: 0; transform: translateY(6px);
+    transition: opacity 0.15s, transform 0.15s;
+  }
+  .tile.big .name, .tile.huge .name { font-size: 18px; padding: 30px 14px 12px; }
+  .tile:hover .name, .tile:focus-visible .name { opacity: 1; transform: none; }
+  .tile.soon { cursor: default; }
+  .tile.soon .badge {
+    position: absolute; top: 6px; right: 6px;
+    font-size: 9px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase;
+    background: rgba(0, 0, 0, 0.35); color: #fff; padding: 2px 6px; border-radius: 99px;
+  }
+  .tile.big .badge { font-size: 11px; }
+  .tile .play {
+    position: absolute; top: 10px; left: 10px;
+    background: #fff; color: var(--accent); font-weight: 900; font-size: 13px;
+    padding: 3px 10px; border-radius: 99px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  }
+  .tile .new {
+    position: absolute; top: 10px; right: 10px;
+    background: #ff3b6b; color: #fff; font-weight: 900; font-size: 12px;
+    padding: 3px 9px; border-radius: 99px; transform: rotate(6deg);
+  }
+  /* Top bar: logo, search and categories */
+  .top {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+    max-width: 1500px; margin: 0 auto 16px;
+  }
+  .brand {
+    height: 56px; padding: 0 18px;
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: 0 6px 12px rgba(0, 43, 80, 0.12);
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-weight: 900; font-size: 22px; letter-spacing: -0.02em;
+  }
+  .brand .logo { display: flex; gap: 2px; }
+  .brand .logo span { display: inline-block; width: 13px; height: 13px; border-radius: 4px; }
+  .brand b { color: var(--accent); }
+  .searchbox {
+    height: 56px; flex: 0 1 280px;
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: 0 6px 12px rgba(0, 43, 80, 0.12);
+    display: flex; align-items: center; padding: 0 14px; gap: 8px;
+  }
+  .searchbox input {
+    border: 0; outline: none; width: 100%; font: inherit; font-weight: 800; font-size: 16px; color: var(--ink);
+    background: transparent;
+  }
+  .searchbox svg { flex: none; }
+  .cats { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chip {
+    border: 0; font: inherit; font-weight: 800; font-size: 14px; color: var(--ink);
+    background: var(--card); padding: 8px 14px; border-radius: 99px; cursor: pointer;
+    box-shadow: 0 3px 8px rgba(0, 43, 80, 0.10);
+    transition: transform 0.12s;
+  }
+  .chip:hover { transform: translateY(-2px); }
+  .chip.on { background: var(--accent); color: #fff; }
+  .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); font-weight: 800; padding: 30px 0; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; font-weight: 700; margin: 28px 0 8px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 30px);
+    background: var(--ink); color: #fff; font-weight: 800; padding: 10px 18px; border-radius: 99px;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 520px) {
+    :root { --tile: 78px; --gap: 10px; }
+    body { padding: 10px; }
+    .tile.huge { grid-column: span 3; grid-row: span 3; }
+    .brand { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<main class="grid" id="grid"></main>
+<footer>Game Center · more games coming soon</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+// Games: only Mine Clone is playable so far; the others are placeholders ("coming soon")
+const GAMES = [
+  { name: 'Mine Clone', url: 'mineclone/', size: 'huge', cats: ['Adventure', 'Multiplayer', 'Action', '3D'], art: 'mineclone', isNew: true },
+  { name: 'Sky Racer', cats: ['Racing', '3D'], size: 'big', colors: ['#ff8a00', '#ffcf3f'], motif: 'road' },
+  { name: 'Bubble Pop', cats: ['Puzzle', 'Kids'], colors: ['#ff5fa2', '#ffb3d6'], motif: 'bubbles' },
+  { name: 'Space Blaster', cats: ['Action', 'Shooting'], colors: ['#2a1b6e', '#7a4dff'], motif: 'stars' },
+  { name: 'Block Puzzle', cats: ['Puzzle'], colors: ['#00b37a', '#7dffcf'], motif: 'blocks' },
+  { name: 'Ninja Run', cats: ['Action', 'Kids'], colors: ['#222b38', '#ff4d4d'], motif: 'stripes' },
+  { name: 'Pixel Golf', cats: ['Sports'], colors: ['#3fbf3f', '#b8ff8a'], motif: 'hills' },
+  { name: 'Tower Builder', cats: ['Puzzle', 'Kids'], size: 'big', colors: ['#00a3ff', '#9fe2ff'], motif: 'blocks' },
+  { name: 'Zombie Night', cats: ['Action', 'Shooting'], colors: ['#1b3a1b', '#7fae3a'], motif: 'moon' },
+  { name: 'Kart Rush', cats: ['Racing', 'Multiplayer'], colors: ['#ff3b3b', '#ffb86b'], motif: 'road' },
+  { name: 'Snake Arena', cats: ['Multiplayer', 'Kids'], colors: ['#6b2bd9', '#d2a8ff'], motif: 'dots' },
+  { name: 'Chess Masters', cats: ['Puzzle', 'Multiplayer'], colors: ['#3a2a1a', '#d8b27a'], motif: 'checks' },
+  { name: 'Penalty Kick', cats: ['Sports'], colors: ['#008f5a', '#8ef0bd'], motif: 'stripes' },
+  { name: 'Robo Wars', cats: ['Action', '3D', 'Multiplayer'], size: 'big', colors: ['#47566b', '#9fd4ff'], motif: 'gears' },
+  { name: 'Candy Match', cats: ['Puzzle', 'Kids'], colors: ['#ff6bd5', '#ffe36b'], motif: 'dots' },
+  { name: 'Drift King', cats: ['Racing', '3D'], colors: ['#111', '#ff3bbd'], motif: 'stripes' },
+  { name: 'Dungeon Quest', cats: ['Adventure'], colors: ['#4a2a10', '#ff9a3c'], motif: 'moon' },
+  { name: 'Hoop Shot', cats: ['Sports'], colors: ['#ff7a1a', '#ffd0a8'], motif: 'bubbles' },
+  { name: 'Ocean Dive', cats: ['Adventure', 'Kids'], colors: ['#0057b8', '#4fd1ff'], motif: 'bubbles' },
+  { name: 'Tank Battle', cats: ['Shooting', 'Multiplayer'], colors: ['#5a6b2a', '#d6e08a'], motif: 'checks' },
+  { name: 'Parkour Hero', cats: ['Action', '3D'], colors: ['#ff5f3b', '#ffe0a8'], motif: 'blocks' },
+  { name: 'Word Hunt', cats: ['Puzzle'], colors: ['#3b5bff', '#b7c4ff'], motif: 'checks' },
+  { name: 'Galaxy Miner', cats: ['Adventure', '3D'], colors: ['#0b0b2a', '#6a5bff'], motif: 'stars' },
+  { name: 'Bike Stunts', cats: ['Racing', 'Sports'], colors: ['#00a86b', '#ffe14d'], motif: 'hills' },
+  { name: 'Ice Hockey', cats: ['Sports', 'Multiplayer'], colors: ['#7fd4ff', '#ffffff'], motif: 'stripes' },
+  { name: 'Castle Defense', cats: ['Action', 'Adventure'], size: 'big', colors: ['#5a3a8a', '#ffc65a'], motif: 'moon' },
+  { name: 'Memory Cards', cats: ['Puzzle', 'Kids'], colors: ['#ff4f81', '#ffd1df'], motif: 'checks' },
+  { name: 'Archery Pro', cats: ['Sports', 'Shooting'], colors: ['#c0392b', '#f9e79f'], motif: 'target' },
+  { name: 'Jelly Jump', cats: ['Kids'], colors: ['#ff8fd1', '#9be7ff'], motif: 'bubbles' },
+  { name: 'Mini Football', cats: ['Sports', 'Multiplayer'], colors: ['#169c3a', '#e6ffe6'], motif: 'checks' },
+  { name: 'Laser Maze', cats: ['Puzzle', '3D'], colors: ['#14001f', '#00f0ff'], motif: 'stripes' },
+  { name: 'Farm Life', cats: ['Kids', 'Adventure'], colors: ['#8ac926', '#ffe066'], motif: 'hills' },
+  { name: 'Sniper Peak', cats: ['Shooting'], colors: ['#38424f', '#c7d3df'], motif: 'target' },
+  { name: 'Rocket League Lite', cats: ['Sports', 'Racing'], colors: ['#ff6a00', '#2e8bff'], motif: 'stripes' },
+  { name: 'Pirate Island', cats: ['Adventure'], colors: ['#00809d', '#ffd27f'], motif: 'moon' },
+  { name: 'Sudoku Daily', cats: ['Puzzle'], colors: ['#566', '#dde'], motif: 'checks' },
+];
+const CATS = ['All', 'Action', 'Adventure', 'Puzzle', 'Racing', 'Sports', 'Shooting', 'Multiplayer', 'Kids', '3D'];
+
+// --- placeholder thumbnails: a gradient with a simple pattern ---
+function drawMotif(g, w, h, motif, c1, c2) {
+  const grad = g.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, c1);
+  grad.addColorStop(1, c2);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,0.22)';
+  g.strokeStyle = 'rgba(255,255,255,0.25)';
+  const rnd = mulberry(w * 7 + motif.length);
+  switch (motif) {
+    case 'bubbles':
+      for (let i = 0; i < 9; i++) { g.beginPath(); g.arc(rnd() * w, rnd() * h, 6 + rnd() * w * 0.18, 0, 7); g.fill(); }
+      break;
+    case 'stars':
+      for (let i = 0; i < 40; i++) g.fillRect(rnd() * w, rnd() * h, 2, 2);
+      g.beginPath(); g.arc(w * 0.72, h * 0.3, w * 0.14, 0, 7); g.fill();
+      break;
+    case 'blocks':
+      for (let i = 0; i < 6; i++) { const s = w * (0.12 + rnd() * 0.12); g.fillRect(rnd() * (w - s), h - s * (1 + (i % 3)), s - 3, s - 3); }
+      break;
+    case 'stripes':
+      g.lineWidth = w * 0.08;
+      for (let x = -h; x < w; x += w * 0.25) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + h, 0); g.stroke(); }
+      break;
+    case 'hills':
+      g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 4) g.lineTo(x, h * 0.7 + Math.sin(x / w * 6) * h * 0.08); g.lineTo(w, h); g.fill();
+      g.beginPath(); g.arc(w * 0.25, h * 0.28, w * 0.1, 0, 7); g.fill();
+      break;
+    case 'road':
+      g.beginPath(); g.moveTo(w * 0.42, h * 0.3); g.lineTo(w * 0.58, h * 0.3); g.lineTo(w, h); g.lineTo(0, h); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.5)';
+      for (let k = 0; k < 4; k++) { const y = h * (0.38 + k * 0.16), ww = w * (0.01 + k * 0.012); g.fillRect(w / 2 - ww, y, ww * 2, h * 0.06); }
+      break;
+    case 'moon':
+      g.beginPath(); g.arc(w * 0.7, h * 0.32, w * 0.16, 0, 7); g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.fillRect(w * 0.08, h * 0.55, w * 0.2, h * 0.45); g.fillRect(w * 0.32, h * 0.65, w * 0.16, h * 0.35); g.fillRect(w * 0.58, h * 0.6, w * 0.3, h * 0.4);
+      break;
+    case 'dots':
+      for (let y = 8; y < h; y += w * 0.16) for (let x = 8; x < w; x += w * 0.16) { g.beginPath(); g.arc(x, y, w * 0.035, 0, 7); g.fill(); }
+      break;
+    case 'checks': {
+      const s = w / 6;
+      for (let y = 0; y < h; y += s) for (let x = 0; x < w; x += s) if (((x + y) / s) % 2 === 0) g.fillRect(x, y, s, s);
+      break;
+    }
+    case 'gears':
+      g.lineWidth = w * 0.05;
+      for (const [cx, cy, r] of [[0.35, 0.45, 0.2], [0.68, 0.62, 0.14]]) { g.beginPath(); g.arc(cx * w, cy * h, r * w, 0, 7); g.stroke(); g.beginPath(); g.arc(cx * w, cy * h, r * w * 0.35, 0, 7); g.fill(); }
+      break;
+    case 'target':
+      for (let r = 0.36; r > 0; r -= 0.09) { g.lineWidth = w * 0.035; g.beginPath(); g.arc(w / 2, h / 2, r * w, 0, 7); g.stroke(); }
+      break;
+  }
+}
+function mulberry(a) {
+  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// --- Mine Clone thumbnail: a pixel-art grass block on a sky with hills ---
+function drawMineClone(g, w, h) {
+  const P = Math.max(2, Math.round(w / 64)); // pixel size
+  const sky = g.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#5fb8ff');
+  sky.addColorStop(1, '#bde6ff');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, w, h);
+  const rnd = mulberry(42);
+  // clouds
+  g.fillStyle = 'rgba(255,255,255,0.9)';
+  for (const [x, y, len] of [[0.08, 0.12, 10], [0.62, 0.08, 14], [0.4, 0.2, 7]]) {
+    for (let i = 0; i < len; i++) g.fillRect(Math.round(x * w / P + i) * P, Math.round(y * h / P) * P, P, P * 2);
+  }
+  // blocky hills in the back
+  for (let x = 0; x < w; x += P * 4) {
+    const top = h * 0.55 + Math.round(Math.sin(x / w * 5) * 3) * P * 2;
+    g.fillStyle = '#4c9a2a';
+    g.fillRect(x, top, P * 4, h - top);
+    g.fillStyle = '#7a5230';
+    g.fillRect(x, top + P * 3, P * 4, h - top);
+  }
+  // a tree
+  const tx = Math.round(w * 0.14 / P) * P, ty = h * 0.42;
+  g.fillStyle = '#6b4a24'; g.fillRect(tx + P * 3, ty + P * 6, P * 2, P * 10);
+  g.fillStyle = '#2f7d1e'; g.fillRect(tx, ty, P * 8, P * 7);
+  g.fillStyle = '#3f9a28'; g.fillRect(tx + P, ty + P, P * 3, P * 2);
+  // the big isometric grass block
+  const s = Math.round(w * 0.2 / P) * P;      // half width
+  const cx = Math.round(w * 0.6 / P) * P, cy = Math.round(h * 0.43 / P) * P;
+  const shade = (base, k) => { const v = parseInt(base.slice(1), 16); const f = (n) => Math.max(0, Math.min(255, Math.round(n * k))); return `rgb(${f(v >> 16)},${f((v >> 8) & 255)},${f(v & 255)})`; };
+  const face = (pts, colorAt) => {
+    // fill a parallelogram face pixel by pixel with a noisy texture
+    const [o, u, v] = pts;
+    const n = s / P;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      g.fillStyle = colorAt(i, j, n);
+      const x = o[0] + (u[0] * i + v[0] * j) * P, y = o[1] + (u[1] * i + v[1] * j) * P / 2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + u[0] * P, y + u[1] * P / 2);
+      g.lineTo(x + (u[0] + v[0]) * P, y + (u[1] + v[1]) * P / 2);
+      g.lineTo(x + v[0] * P, y + v[1] * P / 2);
+      g.closePath();
+      g.fill();
+    }
+  };
+  const grass = ['#5fb13a', '#6cc244', '#57a333', '#74cc4a'];
+  const dirt = ['#8a5a32', '#7a4e2a', '#95653a', '#6e4524'];
+  const top = (i, j) => grass[Math.floor(rnd() * 4)];
+  const side = (k) => (i, j, n) => {
+    const grassy = j < n * 0.22 + (rnd() < 0.4 ? 1 : 0);
+    return shade((grassy ? grass : dirt)[Math.floor(rnd() * 4)], k);
+  };
+  face([[cx, cy - s / 2 * 1], [1, 1], [-1, 1]], top);                         // top
+  face([[cx - s, cy + 0], [1, 1], [0, 2]], side(0.85));                           // left
+  face([[cx, cy + s / 2], [1, -1], [0, 2]], side(0.68));                          // right
+  // title
+  const fs = Math.round(w * 0.11);
+  g.font = `900 ${fs}px Nunito, system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.lineWidth = Math.max(4, fs * 0.16);
+  g.strokeStyle = '#1b3a0c';
+  g.lineJoin = 'round';
+  g.fillStyle = '#ffffff';
+  g.strokeText('MINE CLONE', w / 2, h * 0.9);
+  g.fillText('MINE CLONE', w / 2, h * 0.9);
+}
+
+// --- build the page ---
+const grid = document.getElementById('grid');
+const toast = document.getElementById('toast');
+let category = 'All', query = '';
+let toastTimer = 0;
+function showToast(text) {
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+}
+
+function makeTile(game) {
+  const el = document.createElement(game.url ? 'a' : 'button');
+  el.className = 'tile' + (game.size ? ' ' + game.size : '') + (game.url ? '' : ' soon');
+  if (game.url) el.href = game.url;
+  else el.addEventListener('click', () => showToast(`${game.name} is coming soon!`));
+  el.setAttribute('aria-label', game.name + (game.url ? '' : ' (coming soon)'));
+  const canvas = document.createElement('canvas');
+  const cells = game.size === 'huge' ? 3 : game.size === 'big' ? 2 : 1;
+  const px = cells * 120 * 2;
+  canvas.width = canvas.height = px;
+  const g = canvas.getContext('2d');
+  if (game.art === 'mineclone') drawMineClone(g, px, px);
+  else drawMotif(g, px, px, game.motif, game.colors[0], game.colors[1]);
+  el.appendChild(canvas);
+  if (game.url) {
+    const play = document.createElement('div');
+    play.className = 'play';
+    play.textContent = '▶ Play';
+    el.appendChild(play);
+  }
+  if (game.isNew) {
+    const n = document.createElement('div');
+    n.className = 'new';
+    n.textContent = 'NEW';
+    el.appendChild(n);
+  }
+  if (!game.url) {
+    const b = document.createElement('div');
+    b.className = 'badge';
+    b.textContent = 'Soon';
+    el.appendChild(b);
+  }
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.textContent = game.name;
+  el.appendChild(name);
+  return el;
+}
+
+const topBar = document.getElementById('top');
+function render() {
+  topBar.innerHTML = '';
+  const brand = document.createElement('div');
+  brand.className = 'brand';
+  brand.innerHTML = '<span class="logo"><span style="background:#ff3b6b"></span><span style="background:#ffc400"></span><span style="background:#00c853"></span><span style="background:#009cff"></span></span>Game<b>Center</b>';
+  topBar.appendChild(brand);
+  const search = document.createElement('label');
+  search.className = 'searchbox';
+  search.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#009cff" stroke-width="3" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>';
+  const input = document.createElement('input');
+  input.placeholder = 'Search games';
+  input.value = query;
+  input.addEventListener('input', () => {
+    query = input.value;
+    renderTiles();
+  });
+  search.appendChild(input);
+  topBar.appendChild(search);
+  const cats = document.createElement('div');
+  cats.className = 'cats';
+  for (const c of CATS) {
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (c === category ? ' on' : '');
+    chip.textContent = c;
+    chip.addEventListener('click', () => {
+      category = c;
+      cats.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === chip));
+      renderTiles();
+    });
+    cats.appendChild(chip);
+  }
+  topBar.appendChild(cats);
+  renderTiles();
+}
+
+// Tiles are re-made on search/category change; the top bar stays (keeps the search focus)
+function renderTiles() {
+  grid.innerHTML = '';
+  const q = query.trim().toLowerCase();
+  const list = GAMES.filter((g) => (category === 'All' || g.cats.includes(category)) && (!q || g.name.toLowerCase().includes(q)));
+  for (const g of list) grid.appendChild(makeTile(g));
+  if (!list.length) {
+    const e = document.createElement('div');
+    e.className = 'empty';
+    e.textContent = 'No games found';
+    grid.appendChild(e);
+  }
+}
+
+// Redraw once the web font is in (the Mine Clone title uses it)
+render();
+if (document.fonts) document.fonts.ready.then(renderTiles);
+</script>
+</body>
+</html>
