@@ -1,5 +1,11 @@
 # animation
 
+## PERIODIC TABLE (`elements/`)
+A clean, interactive periodic table of all 118 elements in a single HTML file, no libraries. Hover to preview, click to pin,
+arrow keys to move, search by name, symbol or number, and highlight a category from the legend. Follows the system light/dark theme.
+
+Open: `https://zrbalex-lgtm.github.io/animation/elements/` (`#Fe` links straight to an element).
+
 ## THE MONOLITH (`monolith/`)
 A ~10-second single continuous shot: a hooded wanderer with a lantern walks a misty stone path at night,
 the camera swings behind them and tilts up as runes ignite in a wave and a colossal monolith fires a beam into the sky.
