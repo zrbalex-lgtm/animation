@@ -7,6 +7,11 @@ or number, highlight a category from the legend, and switch dark mode on or off 
 
 Open: `https://zrbalex-lgtm.github.io/animation/elements/` (`#Fe` links straight to an element).
 
+### Molecule Tree (`elements/tree/`)
+Opened with the "Tree" button. A 3D tree (Three.js, bundled in `lib/`) that grows from 9 elements into 23 molecules: every element is a
+coloured strand, and strands twist together where a molecule forms (H + O → H2O, H2O + CO2 → glucose ...). Drag, zoom, click for the
+reaction and the story of each molecule. `data.js` holds the molecules; `main.js` builds the scene. Link to one with `tree/#H2O`.
+
 ## THE MONOLITH (`monolith/`)
 A ~10-second single continuous shot: a hooded wanderer with a lantern walks a misty stone path at night,
 the camera swings behind them and tilts up as runes ignite in a wave and a colossal monolith fires a beam into the sky.

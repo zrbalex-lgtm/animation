@@ -95,6 +95,8 @@
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   .tools { display: flex; align-items: center; gap: 20px; }
+  #tree { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; color: inherit; font-size: 14px; text-decoration: none; }
+  #tree:hover { border-color: var(--ink); }
   #theme { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0; background: none; border: 0; font-size: 14px; cursor: pointer; white-space: nowrap; }
   #theme i { width: 40px; height: 24px; padding: 3px; border-radius: 12px; background: var(--muted); }
   #theme i::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--bg); transition: transform .18s; }
@@ -138,7 +140,8 @@
   @media (max-width: 760px) {
     main { padding: 18px 16px 32px; }
     #search { width: 100%; }
-    .tools { width: 100%; flex-direction: column-reverse; align-items: stretch; gap: 8px; }
+    .tools { width: 100%; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    #search { order: -1; }
     #theme { justify-content: space-between; }
     #card .in { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 16px 20px 24px; }
     #card .id { display: grid; grid-template-columns: 1fr 130px; column-gap: 16px; align-content: start; }
@@ -159,6 +162,7 @@
     <h1>Periodic Table</h1>
     <div class="tools">
     <button id="theme" type="button" role="switch" aria-checked="false"><span>Dark mode</span><i></i></button>
+    <a id="tree" href="tree/">Tree</a>
     <input id="search" type="search" placeholder="Name, symbol or number" aria-label="Search elements" autocomplete="off" spellcheck="false">
     </div>
   </header>

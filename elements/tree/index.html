@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Molecule Tree</title>
+<meta name="description" content="A 3D tree that grows from the elements and shows which molecules they form.">
+<script>
+  // Same saved theme as the periodic table
+  (() => {
+    let theme = null;
+    try { theme = localStorage.getItem("elements-theme"); } catch {}
+    if (theme !== "dark" && theme !== "light") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="view" aria-hidden="true"></canvas>
+<div id="labels" role="group" aria-label="Elements and molecules"></div>
+<header>
+  <div>
+    <h1>Molecule Tree</h1>
+    <p>Follow the branches up from the elements. Drag to turn, scroll to zoom, click a molecule.</p>
+  </div>
+  <div class="tools">
+    <button id="theme" type="button" role="switch" aria-checked="false"><span>Dark mode</span><i></i></button>
+    <a class="btn" href="../">Periodic table</a>
+  </div>
+</header>
+<button id="reset" class="btn" type="button" hidden>Show whole tree</button>
+<aside id="card" aria-live="polite" hidden></aside>
+<p id="message" hidden>This page needs WebGL to draw the 3D tree, and it is not available in this browser.</p>
+<script type="module" src="main.js"></script>
+</body>
+</html>
