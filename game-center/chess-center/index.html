@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chess Center</title>
+<meta name="description" content="Play chess against bots and real players, train with puzzles, climb the ratings.">
+<link rel="icon" href="pieces/cburnett/wN.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#/">
+      <span class="brand-mark"><img src="pieces/cburnett/wN.svg" alt=""></span>
+      <span class="brand-name">Chess<b>Center</b></span>
+    </a>
+    <nav class="nav" id="nav">
+      <a href="#/" data-route="home"><i class="ic ic-home"></i><span>Home</span></a>
+      <a href="#/play" data-route="play"><i class="ic ic-bot"></i><span>Play bots</span></a>
+      <a href="#/online" data-route="online"><i class="ic ic-globe"></i><span>Play online</span><em class="badge" id="navChallenges" hidden></em></a>
+      <a href="#/puzzles" data-route="puzzles"><i class="ic ic-puzzle"></i><span>Puzzles</span></a>
+      <a href="#/players" data-route="players"><i class="ic ic-users"></i><span>Players</span></a>
+      <a href="#/leaderboard" data-route="leaderboard"><i class="ic ic-trophy"></i><span>Leaderboard</span></a>
+      <a href="#/history" data-route="history"><i class="ic ic-clock"></i><span>History</span></a>
+      <a href="#/settings" data-route="settings"><i class="ic ic-gear"></i><span>Settings</span></a>
+    </nav>
+    <div class="side-foot">
+      <a class="me-card" id="meCard" href="#/login"></a>
+      <a class="back-gc" href="../">&#8592; Game Center</a>
+    </div>
+  </aside>
+  <!-- phones: the sidebar becomes a bottom tab bar, so the brand and the way back live up here -->
+  <header class="mobile-top">
+    <a class="brand" href="#/"><span class="brand-mark"><img src="pieces/cburnett/wN.svg" alt=""></span><span class="brand-name">Chess<b>Center</b></span></a>
+    <a class="back-gc btn sm" href="../">&#8592; Game Center</a>
+  </header>
+  <main class="main" id="main" tabindex="-1"></main>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="modal-wrap" id="modalWrap" hidden><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+<script src="js/lib/supabase.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

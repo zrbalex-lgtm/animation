@@ -143,12 +143,13 @@
 <div class="toast" id="toast"></div>
 
 <script>
-// Games: only Mine Clone is playable so far; the others are placeholders ("coming soon")
+// Games: the first entries are playable; the others are placeholders ("coming soon")
 const GAMES = [
   { name: 'Mine Clone', url: 'mineclone/', size: 'huge', cats: ['Adventure', 'Multiplayer', 'Action', '3D'], art: 'mineclone', isNew: true },
   // Arena 3D has its own touch version for phones and tablets
   { name: 'Arena 3D', url: 'quake/', touchUrl: 'quake/mobile/', size: 'big', cats: ['Action', 'Shooting', 'Multiplayer', '3D'], art: 'arena', isNew: true },
   { name: 'Aura RNG', url: 'rng-game/', size: 'big', cats: ['Kids', 'Adventure'], art: 'aura', isNew: true },
+  { name: 'Chess Center', url: 'chess-center/', size: 'big', cats: ['Puzzle', 'Multiplayer'], art: 'chess', isNew: true },
   { name: 'Sky Racer', cats: ['Racing', '3D'], size: 'big', colors: ['#ff8a00', '#ffcf3f'], motif: 'road' },
   { name: 'Bubble Pop', cats: ['Puzzle', 'Kids'], colors: ['#ff5fa2', '#ffb3d6'], motif: 'bubbles' },
   { name: 'Space Blaster', cats: ['Action', 'Shooting'], colors: ['#2a1b6e', '#7a4dff'], motif: 'stars' },
@@ -159,7 +160,6 @@ const GAMES = [
   { name: 'Zombie Night', cats: ['Action', 'Shooting'], colors: ['#1b3a1b', '#7fae3a'], motif: 'moon' },
   { name: 'Kart Rush', cats: ['Racing', 'Multiplayer'], colors: ['#ff3b3b', '#ffb86b'], motif: 'road' },
   { name: 'Snake Arena', cats: ['Multiplayer', 'Kids'], colors: ['#6b2bd9', '#d2a8ff'], motif: 'dots' },
-  { name: 'Chess Masters', cats: ['Puzzle', 'Multiplayer'], colors: ['#3a2a1a', '#d8b27a'], motif: 'checks' },
   { name: 'Penalty Kick', cats: ['Sports'], colors: ['#008f5a', '#8ef0bd'], motif: 'stripes' },
   { name: 'Robo Wars', cats: ['Action', '3D', 'Multiplayer'], size: 'big', colors: ['#47566b', '#9fd4ff'], motif: 'gears' },
   { name: 'Candy Match', cats: ['Puzzle', 'Kids'], colors: ['#ff6bd5', '#ffe36b'], motif: 'dots' },
@@ -389,6 +389,51 @@ function drawAura(g, w, h) {
   titleText(g, w, h, 'AURA RNG', '#1a0640');
 }
 
+function drawChess(g, w, h) {
+  const bg = g.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#2a1f5c');
+  bg.addColorStop(1, '#0d0b1f');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  // a board in perspective
+  const top = h * 0.36, bottom = h * 0.98, n = 8;
+  const corner = (fx, fy) => {
+    const y = top + (bottom - top) * fy;
+    const half = w * (0.22 + 0.36 * fy);
+    return [w / 2 - half + 2 * half * fx, y];
+  };
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const pts = [corner(c / n, r / n), corner((c + 1) / n, r / n), corner((c + 1) / n, (r + 1) / n), corner(c / n, (r + 1) / n)];
+    g.fillStyle = (r + c) % 2 ? '#8a76c4' : '#e8e2f8';
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+    g.fill();
+  }
+  // glow behind the pieces
+  const glow = g.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h * 0.42, w * 0.4);
+  glow.addColorStop(0, 'rgba(139,108,255,0.55)');
+  glow.addColorStop(1, 'rgba(139,108,255,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, w, h);
+  titleText(g, w, h, 'CHESS', '#1d1145');
+  // pieces load as images and are drawn when ready
+  const pieces = [['bQ', 0.30, 0.20, 0.30], ['wK', 0.5, 0.12, 0.40], ['wN', 0.70, 0.22, 0.30]];
+  for (const [code, cx, y, size] of pieces) {
+    const img = new Image();
+    img.onload = () => {
+      g.save();
+      g.shadowColor = 'rgba(0,0,0,0.5)';
+      g.shadowBlur = w * 0.04;
+      g.shadowOffsetY = w * 0.02;
+      g.drawImage(img, w * (cx - size / 2), h * y, w * size, w * size);
+      g.restore();
+      titleText(g, w, h, 'CHESS', '#1d1145');
+    };
+    img.src = `chess-center/pieces/cburnett/${code}.svg`;
+  }
+}
+
 function titleText(g, w, h, text, stroke) {
   const fs = Math.round(w * 0.13);
   g.font = `900 ${fs}px Nunito, system-ui, sans-serif`;
@@ -429,6 +474,7 @@ function makeTile(game) {
   if (game.art === 'mineclone') drawMineClone(g, px, px);
   else if (game.art === 'arena') drawArena(g, px, px);
   else if (game.art === 'aura') drawAura(g, px, px);
+  else if (game.art === 'chess') drawChess(g, px, px);
   else drawMotif(g, px, px, game.motif, game.colors[0], game.colors[1]);
   el.appendChild(canvas);
   if (game.url) {
