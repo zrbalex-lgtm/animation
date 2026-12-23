@@ -2,8 +2,10 @@
 
 ## GAME CENTER (`game-center/`)
 A colourful game portal in the style of the big browser-game sites: a dense grid of game tiles with search and categories.
-Only **Mine Clone** is playable so far (`game-center/mineclone/`, a Minecraft-style survival game with bots, enchanting and
-superweapons); the other tiles are placeholders marked "Soon".
+Playable: **Mine Clone** (`game-center/mineclone/`, a Minecraft-style survival game with bots, enchanting and superweapons),
+**Arena 3D** (`game-center/quake/`, copy of the `quake` repo; touch devices get `quake/mobile/`) and **Aura RNG**
+(`game-center/rng-game/`, copy of the `rng-game` repo). Each has a "Back to Game Center" button. The other tiles are
+placeholders marked "Soon".
 
 Open: `https://zrbalex-lgtm.github.io/animation/game-center/` · play directly: `https://zrbalex-lgtm.github.io/animation/game-center/mineclone/`
 

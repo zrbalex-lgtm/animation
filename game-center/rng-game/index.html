@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b0d17">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Aura RNG</title>
+  <link rel="stylesheet" href="css/style.css?v=39">
+  <style>
+    /* Back to the Game Center (only in the Game Center copy) */
+    .gc-back {
+      position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; z-index: 5;
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px;
+      border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+      font: inherit; font-size: 15px; font-weight: 700; text-decoration: none;
+    }
+    #screen-accounts { position: relative; }
+  </style>
+</head>
+<body>
+
+  <!-- ===== Account select screen ===== -->
+  <section id="screen-accounts" class="screen active">
+    <a class="gc-back" href="../">&#127968; Game Center</a>
+    <div class="accounts-head">
+      <h1 class="logo">AURA<span>RNG</span></h1>
+      <p class="subtitle">Choose a save slot</p>
+    </div>
+    <div id="slot-list" class="slot-list"></div>
+    <p class="hint">Progress is saved on this device.</p>
+  </section>
+
+  <!-- ===== Main game screen ===== -->
+  <section id="screen-game" class="screen">
+    <header class="topbar">
+      <a class="icon-btn" href="../" aria-label="Back to Game Center" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">&#127968;</a>
+      <button id="btn-switch" class="icon-btn" aria-label="Switch account">&#8678;</button>
+      <div class="player">
+        <div id="player-name" class="player-name"></div>
+        <div class="player-stats">
+          Rolls: <b id="roll-count">0</b>
+          <span class="dot">·</span>
+          Best: <b id="best-aura">—</b>
+        </div>
+        <div class="player-coins"><b id="coin-count">0</b> coins</div>
+      </div>
+      <button id="btn-shop" class="icon-btn gift" aria-label="Shop">&#128722;<span class="badge"></span></button>
+      <button id="btn-rewards" class="icon-btn gift" aria-label="Rewards">&#127873;<span class="badge"></span></button>
+      <button id="btn-dev" class="icon-btn dev" aria-label="Test panel">&#129514;</button>
+    </header>
+
+    <div id="event-banner" class="event-banner" hidden>
+      <span class="eb-title" data-text="GLITCH EVENT">GLITCH EVENT</span>
+      <span id="event-time" class="eb-time"></span>
+    </div>
+    <div id="null-banner" class="event-banner null-banner" hidden>
+      <span class="nb-sign">∅</span>
+      <span class="nb-title">NULL EVENT</span>
+      <span class="nb-luck">2× luck</span>
+      <span id="null-time" class="eb-time"></span>
+    </div>
+
+    <main class="stage">
+      <div id="roll-card" class="roll-card">
+        <div id="roll-tier" class="roll-tier">&nbsp;</div>
+        <div id="roll-name" class="roll-name">Tap Roll</div>
+        <div id="roll-chance" class="roll-chance">&nbsp;</div>
+      </div>
+    </main>
+
+    <div id="effects" class="effects"></div>
+
+    <footer class="controls">
+      <div class="controls-row">
+        <button id="btn-inventory" class="btn secondary">Inventory</button>
+        <button id="btn-potions" class="btn secondary">Potions</button>
+        <button id="btn-auto" class="btn secondary auto" disabled></button>
+      </div>
+      <button id="btn-roll" class="btn primary roll">ROLL</button>
+    </footer>
+  </section>
+
+  <!-- ===== Inventory modal ===== -->
+  <div id="modal-inventory" class="modal" aria-hidden="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2>Inventory</h2>
+        <span id="inv-progress" class="inv-progress"></span>
+        <button class="icon-btn" data-close aria-label="Close">&#10005;</button>
+      </div>
+      <div id="inv-grid" class="inv-grid"></div>
+    </div>
+  </div>
+
+  <!-- ===== Potions modal ===== -->
+  <div id="modal-potions" class="modal" aria-hidden="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2>Potions</h2>
+        <button class="icon-btn" data-close aria-label="Close">&#10005;</button>
+      </div>
+      <div id="potion-list" class="potion-list"></div>
+    </div>
+  </div>
+
+  <!-- ===== Rewards modal ===== -->
+  <div id="modal-rewards" class="modal" aria-hidden="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2>Rewards</h2>
+        <button class="icon-btn" data-close aria-label="Close">&#10005;</button>
+      </div>
+      <div class="reward-body">
+        <div id="reward-cards" class="reward-cards"></div>
+        <div class="reward-section">Crates &amp; chests</div>
+        <div id="reward-items" class="reward-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Shop modal ===== -->
+  <div id="modal-shop" class="modal" aria-hidden="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2>Shop</h2>
+        <span id="shop-coins" class="shop-coins"></span>
+        <button class="icon-btn" data-close aria-label="Close">&#10005;</button>
+      </div>
+      <div class="shop-tabs">
+        <button class="shop-tab active" data-tab="deals">Deals</button>
+        <button class="shop-tab" data-tab="craft">Crafting</button>
+      </div>
+      <div id="shop-deals" class="shop-body">
+        <div id="shop-timer" class="shop-timer"></div>
+        <div class="reward-section">Deals</div>
+        <div id="shop-free" class="deal-grid"></div>
+        <div class="reward-section vip-title">VIP deals</div>
+        <div id="shop-vip" class="deal-grid"></div>
+        <div id="shop-vip-bar" class="vip-bar"></div>
+      </div>
+      <div id="shop-craft" class="shop-body" hidden>
+        <div id="craft-summary" class="craft-summary"></div>
+        <div class="vip-note">Each device can be crafted once. Crafting uses up the auras.</div>
+        <div id="craft-list" class="craft-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Crate / chest opening screen ===== -->
+  <div id="loot" class="loot-overlay" aria-hidden="true">
+    <div class="loot-card">
+      <div id="loot-title" class="loot-title"></div>
+      <div id="loot-box" class="box"><div class="box-lid"></div><div class="box-body"></div></div>
+      <div id="loot-tier" class="loot-tier"></div>
+      <div id="loot-dots" class="loot-dots"></div>
+      <div id="loot-hint" class="loot-hint"></div>
+      <div id="loot-list" class="loot-list"></div>
+      <button id="loot-collect" class="btn primary">Collect</button>
+    </div>
+  </div>
+
+  <!-- ===== Test / dev modal (temporary) ===== -->
+  <div id="modal-dev" class="modal" aria-hidden="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2>Test panel</h2>
+        <button class="icon-btn" data-close aria-label="Close">&#10005;</button>
+      </div>
+      <div class="dev-body">
+        <label class="dev-label" for="dev-aura">Force next roll result</label>
+        <div class="dev-row">
+          <select id="dev-aura"></select>
+          <button class="btn small primary" data-dev="force">Roll it</button>
+        </div>
+
+        <div class="dev-label">Rewards</div>
+        <div class="dev-row wrap">
+          <button class="btn small secondary" data-dev="rw-reset" data-period="daily">Reset daily</button>
+          <button class="btn small secondary" data-dev="rw-reset" data-period="weekly">Reset weekly</button>
+          <button class="btn small secondary" data-dev="rw-reset" data-period="monthly">Reset monthly</button>
+          <button class="btn small secondary" data-dev="rw-crate">Random crate</button>
+          <button class="btn small secondary" data-dev="rw-givechest">Give chest</button>
+          <button class="btn small secondary" data-dev="rw-coins">+10,000 coins</button>
+        </div>
+        <div class="dev-row">
+          <select id="dev-chest"></select>
+          <button class="btn small primary" data-dev="rw-chest">Try chest</button>
+        </div>
+
+        <div class="dev-label">Shop</div>
+        <div class="dev-row wrap">
+          <button class="btn small secondary" data-dev="shop-restock">Restock shop</button>
+          <button class="btn small secondary" data-dev="shop-vip">Unlock VIP free</button>
+          <button class="btn small secondary" data-dev="shop-million">+1M coins</button>
+        </div>
+        <div class="dev-row">
+          <select id="dev-deal-rarity"></select>
+          <button class="btn small primary" data-dev="shop-fill">Fill shop</button>
+        </div>
+
+        <div class="dev-label">Events (10 min)</div>
+        <div class="dev-row tight">
+          <button class="btn small secondary" data-dev="glitch-start">Glitch ▶</button>
+          <button class="btn small secondary" data-dev="glitch-stop">Glitch ■</button>
+          <button class="btn small secondary" data-dev="null-start">Null ▶</button>
+          <button class="btn small secondary" data-dev="null-stop">Null ■</button>
+        </div>
+
+        <div class="dev-label">Devices</div>
+        <div class="dev-row">
+          <select id="dev-device"></select>
+          <button class="btn small primary" data-dev="dev-ingredients">Give auras</button>
+        </div>
+        <button class="btn small danger" data-dev="dev-reset-devices">Remove all devices</button>
+
+        <label class="dev-label" for="dev-potion">Potions</label>
+        <div class="dev-row">
+          <select id="dev-potion"></select>
+          <button class="btn small primary" data-dev="potion-give">Give 1</button>
+        </div>
+        <button class="btn small secondary" data-dev="potion-all">Give 5 of every potion</button>
+
+        <div id="pity-box" class="pity-box">
+          <div class="dev-label">Pity counters (hidden from players)</div>
+          <div id="pity-list" class="pity-list"></div>
+          <div id="pity-last" class="pity-last"></div>
+          <div class="dev-row">
+            <select id="pity-tier"></select>
+            <button class="btn small primary" data-dev="pity-fill">Fill</button>
+          </div>
+        </div>
+
+        <div class="dev-label">Account</div>
+        <div class="dev-row wrap">
+          <button class="btn small secondary" data-dev="bulk">Roll ×100</button>
+          <button class="btn small secondary" data-dev="unlock">Unlock all auras</button>
+          <button class="btn small danger" data-dev="reset">Reset account</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Rare aura cutscene ===== -->
+  <div id="cutscene" class="cutscene" aria-hidden="true">
+    <canvas></canvas>
+    <div class="cs-flash"></div>
+    <div class="cs-teaser"></div>
+    <div class="cs-text">
+      <div class="cs-name"></div>
+      <div class="cs-sub"></div>
+    </div>
+    <div class="cs-hint">tap to continue</div>
+  </div>
+
+  <!-- ===== Toasts ===== -->
+  <div id="toast-wrap" class="toast-wrap"></div>
+
+  <!-- ===== Rarest aura achievement popup ===== -->
+  <div id="achievement" class="achievement" aria-hidden="true">
+    <div class="ach-card">
+      <div class="ach-sparks" id="ach-sparks"></div>
+      <div class="ach-badge">&#9733;</div>
+      <div id="ach-title" class="ach-title">ACHIEVEMENT UNLOCKED</div>
+      <div id="ach-name" class="ach-name"></div>
+      <div id="ach-text" class="ach-text"></div>
+      <button id="ach-close" class="btn primary">Awesome!</button>
+    </div>
+  </div>
+
+  <!-- ?v=N forces browsers to load fresh files after an update: bump N on every release. -->
+  <!-- Load order matters: data -> storage -> rng -> pity -> potions -> devices -> rewards -> shop -> events -> game core -> cutscenes -> ui -> rewards ui -> shop ui -> crafting ui -> events ui -->
+  <script src="js/auras.js?v=39"></script>
+  <script src="js/storage.js?v=39"></script>
+  <script src="js/rng.js?v=39"></script>
+  <script src="js/pity.js?v=39"></script>
+  <script src="js/potions.js?v=39"></script>
+  <script src="js/devices.js?v=39"></script>
+  <script src="js/rewards.js?v=39"></script>
+  <script src="js/shop.js?v=39"></script>
+  <script src="js/events.js?v=39"></script>
+  <script src="js/game.js?v=39"></script>
+  <script src="js/cutscenes.js?v=39"></script>
+  <script src="js/ui.js?v=39"></script>
+  <script src="js/rewards-ui.js?v=39"></script>
+  <script src="js/shop-ui.js?v=39"></script>
+  <script src="js/crafting-ui.js?v=39"></script>
+  <script src="js/events-ui.js?v=39"></script>
+</body>
+</html>
