@@ -8,7 +8,7 @@ import { botMove, thinkTime, botAcceptsDraw, botResigns, uciToMove } from '../bo
 import { botRating, saveBotRating, currentBotGame, addBotGame, local, settings } from '../store.js';
 import { rate, isProvisional } from '../elo.js';
 import { moveSound, sounds } from '../sound.js';
-import { playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, gameOverReason, hasMatingMaterial, materialInfo, kingSquare, buildPgn } from '../gameview.js';
+import { premoveLegal, playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, gameOverReason, hasMatingMaterial, materialInfo, kingSquare, buildPgn } from '../gameview.js';
 import { online } from '../online.js';
 import { rankBadge, checkRankUp } from '../ranks.js';
 
@@ -55,7 +55,19 @@ export function render(root) {
     movable: null,
     dests: (s) => destsOf(chess, s),
     onMove: playerMove,
+    onPremove: (from, to, promo) => { premove = from ? { from, to, promo } : null; },
   });
+  let premove = null;     // a move queued while the bot is thinking
+  // Plays the queued premove as soon as it is your turn (dropped if it became illegal)
+  function runPremove() {
+    if (!premove || g.over || chess.turn() !== g.color) return;
+    const pm = premove;
+    premove = null;
+    board.setPremove(null);
+    const legal = premoveLegal(chess, pm);
+    if (legal) setTimeout(() => playerMove(pm.from, pm.to, pm.promo || 'q'), 40);
+    else board.flash(pm.to, 'wrong', 500);
+  }
 
   // --- rendering ---
   function say(key, force = false) {
@@ -106,6 +118,8 @@ export function render(root) {
     const last = hist.length ? [hist[hist.length - 1].from, hist[hist.length - 1].to] : [];
     board.setPosition(chess.fen(), { last, check: chess.inCheck() ? kingSquare(chess, chess.turn()) : null, animate });
     board.setMovable(!g.over && chess.turn() === g.color ? g.color : null);
+    board.setPremovable(!g.over && settings.premoves !== false ? g.color : null);
+    if (g.over) premove = null;
     board.setArrows([]);
     renderBars();
     renderStatus();
@@ -188,7 +202,7 @@ export function render(root) {
       if (mv.captured) say('capture');
       sync(true);
       save();
-      checkEnd();
+      if (!checkEnd()) runPremove();
     } catch (e) {
       console.error(e);
       thinking = false;
@@ -272,6 +286,8 @@ export function render(root) {
   function undo() {
     if (g.over || !g.moves.length) return;
     makeCasual('You took back a move');
+    premove = null;
+    board.setPremove(null);
     token++;
     thinking = false;
     // back to the last position where it is your move

@@ -8,7 +8,7 @@ import { online } from '../online.js';
 import { settings } from '../store.js';
 import { moveSound, sounds } from '../sound.js';
 import { rankBadge, checkRankUp } from '../ranks.js';
-import { playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, materialInfo, kingSquare } from '../gameview.js';
+import { premoveLegal, playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, materialInfo, kingSquare } from '../gameview.js';
 
 const START = new Chess().fen();
 const STALE_MS = 20000;    // opponent shown as disconnected
@@ -47,7 +47,17 @@ export async function render(root, [id]) {
       h('div.card', h('div.card-head', status, info), notice),
       h('div.card', moves.el, h('div', { style: { marginTop: '10px' } }, nav)),
       h('div.card', actions))));
-  const board = new Board(boardHost, { orientation: myColor || 'w', movable: null, dests: (s) => destsOf(chess, s), onMove: playerMove });
+  const board = new Board(boardHost, { orientation: myColor || 'w', movable: null, dests: (s) => destsOf(chess, s), onMove: playerMove,
+    onPremove: (from, to, promo) => { premove = from ? { from, to, promo } : null; } });
+  let premove = null;     // a move queued during the opponent's turn
+  function runPremove() {
+    if (!premove || g.status !== 'active' || !myColor || chess.turn() !== myColor || sending) return;
+    const pm = premove;
+    premove = null;
+    board.setPremove(null);
+    if (premoveLegal(chess, pm)) setTimeout(() => playerMove(pm.from, pm.to, pm.promo || 'q'), 30);
+    else board.flash(pm.to, 'wrong', 500);
+  }
 
   // --- applying server state ---
   function apply(next, fromBroadcast = false) {
@@ -67,6 +77,7 @@ export async function render(root, [id]) {
     }
     if (wasActive === 'open' && g.status === 'active') { sounds.start(); toast('Your opponent is here!', 'The game has started.', 'good'); }
     sync(n > prevLen);
+    if (n > prevLen) runPremove();
     if (fromBroadcast) lastServerAt = Date.now();
   }
   let lastServerAt = Date.now();
@@ -77,6 +88,9 @@ export async function render(root, [id]) {
     const last = hist.length ? [hist[hist.length - 1].from, hist[hist.length - 1].to] : [];
     board.setPosition(chess.fen(), { last, check: chess.inCheck() ? kingSquare(chess, chess.turn()) : null, animate });
     board.setMovable(g.status === 'active' && myColor && chess.turn() === myColor && !sending ? myColor : null);
+    // while your own move is being sent you can already premove the next one
+    board.setPremovable(g.status === 'active' && myColor && settings.premoves !== false ? myColor : null);
+    if (g.status !== 'active') premove = null;
     board.setArrows([]);
     renderAll();
   }

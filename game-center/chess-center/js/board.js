@@ -28,7 +28,9 @@ let pieceIds = 0;
 
 export class Board {
   constructor(container, opts = {}) {
-    this.opts = { orientation: 'w', movable: null, dests: () => [], onMove: () => {}, coords: settings.coords, ...opts };
+    // premovable: the player's color while waiting for the opponent; onPremove(from, to, promo) or onPremove(null) to cancel
+    this.opts = { orientation: 'w', movable: null, premovable: null, dests: () => [], onMove: () => {}, onPremove: null, coords: settings.coords, ...opts };
+    this.premoveMode = false;
     this.orientation = this.opts.orientation;
     this.pieces = new Map(); // square -> { el, code, id }
     this.selected = null;
@@ -226,11 +228,57 @@ export class Board {
     const color = p.code[0];
     return (mv === 'both' ? color === this.turn : color === mv && color === this.turn);
   }
+  // A premove can be prepared with your own pieces while it's the opponent's turn
+  canPremove(square) {
+    const p = this.pieces.get(square);
+    const pm = this.opts.premovable;
+    return !!(p && pm && this.opts.onPremove && p.code[0] === pm && this.turn !== pm);
+  }
   select(square) {
     this.selected = square;
     this.marks.sel = [square];
-    this.marks.dests = this.opts.dests(square) || [];
+    this.premoveMode = !this.canMove(square) && this.canPremove(square);
+    this.marks.dests = this.premoveMode ? this.premoveDests(square) : (this.opts.dests(square) || []);
     this.renderMarks();
+  }
+  setPremovable(color) { this.opts.premovable = color; if (!color) this.setPremove(null); }
+  // Shows (or clears) a queued premove
+  setPremove(from, to) {
+    this.marks.premove = from ? [from, to] : [];
+    this.renderMarks();
+  }
+  // Squares a piece could reach on a later move: its moves on an empty board (the position will have changed by then)
+  premoveDests(square) {
+    const p = this.pieces.get(square);
+    if (!p) return [];
+    const [color, type] = [p.code[0], p.code[1]];
+    const f = square.charCodeAt(0) - 97, r = Number(square[1]) - 1;
+    const out = [];
+    const add = (df, dr) => {
+      const nf = f + df, nr = r + dr;
+      if (nf < 0 || nf > 7 || nr < 0 || nr > 7) return false;
+      const sq = String.fromCharCode(97 + nf) + (nr + 1);
+      const own = this.pieces.get(sq);
+      // a square with your own king never becomes free for your piece
+      if (!(own && own.code === color + 'K')) out.push(sq);
+      return true;
+    };
+    const ray = (df, dr) => { for (let i = 1; i < 8; i++) if (!add(df * i, dr * i)) break; };
+    if (type === 'N') for (const [a, b] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) add(a, b);
+    if (type === 'B' || type === 'Q') for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) ray(a, b);
+    if (type === 'R' || type === 'Q') for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ray(a, b);
+    if (type === 'K') {
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) add(a, b);
+      const home = color === 'w' ? 0 : 7;
+      if (r === home && f === 4) { add(2, 0); add(-2, 0); }
+    }
+    if (type === 'P') {
+      const dir = color === 'w' ? 1 : -1;
+      add(0, dir);
+      if (r === (color === 'w' ? 1 : 6)) add(0, 2 * dir);
+      add(1, dir); add(-1, dir);
+    }
+    return [...new Set(out)];
   }
   deselect() {
     this.selected = null;
@@ -242,6 +290,15 @@ export class Board {
   async tryMove(from, to) {
     const p = this.pieces.get(from);
     if (!p) return;
+    if (this.premoveMode) {
+      // queue it: the piece stays where it is until the move is really played
+      const promo = p.code[1] === 'P' && (to[1] === '8' || to[1] === '1') ? 'q' : undefined;
+      this.placeEl(p.el, from);
+      this.deselect();
+      this.setPremove(from, to);
+      this.opts.onPremove(from, to, promo);
+      return;
+    }
     let promo;
     if (p.code[1] === 'P' && (to[1] === '8' || to[1] === '1')) {
       promo = settings.autoQueen ? 'q' : await this.choosePromotion(to, p.code[0]);
@@ -295,7 +352,7 @@ export class Board {
         this.tryMove(this.selected, s);
         return;
       }
-      if (this.canMove(s)) {
+      if (this.canMove(s) || this.canPremove(s)) {
         e.preventDefault();
         const wasSelected = this.selected === s;
         this.select(s);
@@ -305,6 +362,8 @@ export class Board {
         this.wrap.setPointerCapture && this.wrap.setPointerCapture(e.pointerId);
       } else {
         this.deselect();
+        // clicking elsewhere cancels a queued premove
+        if ((this.marks.premove || []).length && this.opts.onPremove) { this.setPremove(null); this.opts.onPremove(null); }
       }
     };
     const move = (e) => {
@@ -342,7 +401,11 @@ export class Board {
     this.wrap.addEventListener('pointermove', move);
     this.wrap.addEventListener('pointerup', up);
     this.wrap.addEventListener('pointercancel', up);
-    this.wrap.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.wrap.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      // right click also cancels a premove
+      if ((this.marks.premove || []).length && this.opts.onPremove) { this.deselect(); this.setPremove(null); this.opts.onPremove(null); }
+    });
   }
 
   destroy() { this.wrap.remove(); }

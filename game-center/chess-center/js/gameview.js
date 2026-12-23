@@ -110,6 +110,11 @@ export function sansFromUci(startFen, ucis) {
   const c = new Chess(startFen);
   return ucis.map((u) => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined }).san);
 }
+// A queued premove becomes a real move only if it is legal when your turn comes
+export function premoveLegal(chess, pm) {
+  if (!pm) return null;
+  return chess.moves({ verbose: true }).find((m) => m.from === pm.from && m.to === pm.to && (!m.promotion || m.promotion === (pm.promo || 'q'))) || null;
+}
 // Legal destinations of a square (for the board's move dots)
 export function destsOf(chess, square) {
   return chess.moves({ square, verbose: true }).map((m) => m.to);

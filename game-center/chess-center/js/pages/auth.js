@@ -2,8 +2,9 @@
 import { h, toast, avatarEl, AVATAR_PIECES, AVATAR_COLORS } from '../ui.js';
 import { online } from '../online.js';
 
-export function render(root, _params, mode) {
-  const signup = mode === 'signup';
+export function render(root, params, mode) {
+  // the router passes the matched route ("login" or "signup") as the first parameter
+  const signup = (mode || params[0]) === 'signup';
   if (!online.configured) {
     root.append(h('div.card.empty', 'Online accounts are not set up for this copy of Chess Center.'));
     return;

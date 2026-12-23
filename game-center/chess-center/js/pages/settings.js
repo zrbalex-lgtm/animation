@@ -37,6 +37,7 @@ export function render(root) {
     toggle('animate', 'Animate pieces'),
     toggle('coords', 'Board coordinates'),
     toggle('showLegal', 'Show legal moves'),
+    toggle('premoves', 'Premoves', 'Plan your next move while the opponent is thinking'),
     toggle('autoQueen', 'Always promote to queen'),
     toggle('confirmResign', 'Confirm before resigning')));
 

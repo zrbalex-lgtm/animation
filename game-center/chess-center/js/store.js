@@ -18,7 +18,7 @@ function loadList(name) {
 
 export const settings = load('settings', {
   theme: 'dark', boardTheme: 'emerald', pieceSet: 'cburnett', sound: true, coords: true,
-  showLegal: true, autoQueen: false, animate: true, confirmResign: true,
+  showLegal: true, autoQueen: false, animate: true, confirmResign: true, premoves: true,
 });
 export const saveSettings = () => save('settings', settings);
 
