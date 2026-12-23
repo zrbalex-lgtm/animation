@@ -1,5 +1,5 @@
 // Board sounds made with Web Audio (no sound files to download)
-import { settings } from './store.js';
+import { settings } from './store.js?v=202612232019';
 
 let ctx = null;
 const ac = () => {

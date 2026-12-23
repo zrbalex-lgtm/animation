@@ -51,3 +51,6 @@ A chess site for GitHub Pages inside the Game Center: https://zrbalex-lgtm.githu
   - maestro: CC BY-NC-SA 4.0
   - fantasy: MIT
   - chessnut: Apache 2.0
+
+## Updating
+Before each commit, run `python3 tools/stamp.py`. It adds a version number to every script and stylesheet link, so browsers load the new files right away instead of a cached copy (GitHub Pages lets browsers cache files for about 10 minutes). The current version is shown at the bottom of Settings.

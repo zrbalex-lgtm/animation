@@ -1,8 +1,8 @@
 // Settings: appearance, board, pieces, gameplay options, account and credits
-import { h, toast, avatarEl, AVATAR_PIECES, AVATAR_COLORS, confirmBox } from '../ui.js';
-import { settings, saveSettings, applyTheme, BOARD_THEMES, PIECE_SETS, local, saveLocal, botRating, saveBotRating } from '../store.js';
-import { online } from '../online.js';
-import { sounds } from '../sound.js';
+import { h, toast, avatarEl, AVATAR_PIECES, AVATAR_COLORS, confirmBox } from '../ui.js?v=202612232019';
+import { settings, saveSettings, applyTheme, BOARD_THEMES, PIECE_SETS, local, saveLocal, botRating, saveBotRating } from '../store.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { sounds } from '../sound.js?v=202612232019';
 
 export function render(root) {
   const set = (k, v) => { settings[k] = v; saveSettings(); applyTheme(); };
@@ -83,7 +83,8 @@ export function render(root) {
     h('p', 'Engine: ', h('a', { href: 'https://stockfishchess.org', target: '_blank' }, 'Stockfish 17.1'), ' (GPLv3), WebAssembly build by ', h('a', { href: 'https://github.com/nmrugg/stockfish.js', target: '_blank' }, 'nmrugg/stockfish.js'), '.'),
     h('p', 'Rules: ', h('a', { href: 'https://github.com/jhlywa/chess.js', target: '_blank' }, 'chess.js'), ' (BSD-2). Puzzles: ', h('a', { href: 'https://lichess.org/training', target: '_blank' }, 'Lichess puzzle database'), ' (CC0) plus a set generated with Stockfish.'),
     h('p', 'Piece sets from ', h('a', { href: 'https://github.com/lichess-org/lila', target: '_blank' }, 'lichess'), ': Classic (cburnett, GPLv2+), Merida (Armando Marroquin, GPLv2+), Maestro (sadsnake1, CC BY-NC-SA 4.0), Fantasy (Maurizio Monge, MIT), Chessnut (Alexis Luengas, Apache 2.0).'),
-    h('p', 'Online play: Supabase.'))));
+    h('p', 'Online play: Supabase.'),
+    h('p', 'Version ' + ((document.querySelector('meta[name="cc-version"]') || {}).content || 'dev')))));
   root.append(grid);
   return off;
 }

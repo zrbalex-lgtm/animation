@@ -1,7 +1,7 @@
 // Interactive chessboard: renders a FEN, animates piece moves (diffing positions), handles
 // drag-and-drop and click-click moves, legal-move dots, promotion choice, highlights, arrows.
-import { settings } from './store.js';
-import { pieceUrl } from './ui.js';
+import { settings } from './store.js?v=202612232019';
+import { pieceUrl } from './ui.js?v=202612232019';
 
 const FILES = 'abcdefgh';
 const NAMES = { p: 'P', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };

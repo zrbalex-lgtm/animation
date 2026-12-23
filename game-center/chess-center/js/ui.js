@@ -1,5 +1,5 @@
 // Small DOM helpers, toasts, modals, avatars, charts and formatting
-import { settings } from './store.js';
+import { settings } from './store.js?v=202612232019';
 
 // h('div.card#id', { onclick, style: {...}, dataset: {...} }, ...children)
 export function h(sel, attrs, ...kids) {

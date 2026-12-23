@@ -1,15 +1,15 @@
 // Puzzle trainer: rated puzzles, daily puzzle, themes, streak mode and history.
 // Logged-in players get their puzzle rating from the server (which re-checks the moves);
 // guests keep a rating in this browser.
-import { h, icon, toast, chart, deltaEl, loading, timeAgo } from '../ui.js';
-import { Board } from '../board.js';
-import { Chess } from '../lib/chess.js';
-import { nextPuzzle, dailyPuzzle, puzzleById, puzzleRate, explain, THEMES } from '../puzzles.js';
-import { puzzleLocal, savePuzzleLocal } from '../store.js';
-import { moveSound, sounds } from '../sound.js';
-import { destsOf, kingSquare } from '../gameview.js';
-import { online } from '../online.js';
-import { rankBadge, checkRankUp } from '../ranks.js';
+import { h, icon, toast, chart, deltaEl, loading, timeAgo } from '../ui.js?v=202612232019';
+import { Board } from '../board.js?v=202612232019';
+import { Chess } from '../lib/chess.js?v=202612232019';
+import { nextPuzzle, dailyPuzzle, puzzleById, puzzleRate, explain, THEMES } from '../puzzles.js?v=202612232019';
+import { puzzleLocal, savePuzzleLocal, settings, saveSettings } from '../store.js?v=202612232019';
+import { moveSound, sounds } from '../sound.js?v=202612232019';
+import { destsOf, kingSquare } from '../gameview.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { rankBadge, checkRankUp } from '../ranks.js?v=202612232019';
 
 let theme = null;
 
@@ -148,6 +148,18 @@ export function render(root, [mode = 'rated']) {
 
   let lastFeedback = null;
   async function submit(success) {
+    // casual mode: nothing is rated or sent to the server, the puzzle is only remembered as seen
+    if (mode === 'rated' && settings.puzzleRated === false) {
+      if (!puzzleLocal.seen.includes(p.id)) {
+        puzzleLocal.seen.push(p.id);
+        puzzleLocal.history.push({ id: p.id, t: Date.now(), ok: success, pr: p.rating, d: null, r: myRating(), casual: true, themes: p.themes.slice(0, 4) });
+        savePuzzleLocal();
+      }
+      lastFeedback = success ? { kind: 'ok', title: 'Solved!', text: 'Casual mode — rating unchanged.' }
+        : { kind: 'no', title: 'That\'s not it.', text: 'Try again, or see the solution. (Casual mode — rating unchanged.)' };
+      renderInfo(lastFeedback);
+      return;
+    }
     if (mode === 'daily' && puzzleLocal.seen.includes(p.id)) {
       lastFeedback = { kind: success ? 'ok' : 'no', title: success ? 'Solved!' : 'Not quite.', text: 'You already played this puzzle, so your rating stays the same.' };
       renderInfo(lastFeedback);
@@ -219,7 +231,7 @@ export function render(root, [mode = 'rated']) {
     const rating = myRating();
     const playerColor = p ? (new Chess(p.fen).turn() === 'w' ? 'b' : 'w') : 'w';
     info.append(h('div.card',
-      h('div.card-head', h('div', h('div.tag', mode === 'streak' ? 'Streak' : mode === 'daily' ? 'Daily puzzle' : 'Your puzzle rating'),
+      h('div.card-head', h('div', h('div.tag', mode === 'streak' ? 'Streak' : mode === 'daily' ? 'Daily puzzle' : settings.puzzleRated === false ? 'Puzzle rating · casual' : 'Your puzzle rating'),
         h('div.row', h('b', { style: { fontSize: '30px', fontFamily: 'var(--display)' } }, mode === 'streak' ? streak.count : rating), fb && fb.delta !== undefined ? deltaEl(fb.delta) : null),
         mode === 'streak' ? null : rankBadge(rating)),
       p ? h('div', { style: { textAlign: 'right' } }, h('div.tag', 'Puzzle'), h('b', p.rating)) : null),
@@ -244,6 +256,8 @@ export function render(root, [mode = 'rated']) {
     if (p && p.url) btns.append(h('a.btn.sm.ghost', { href: p.url, target: '_blank', rel: 'noopener' }, 'On Lichess'));
     info.append(h('div.card', btns));
     if (mode === 'rated') {
+      info.append(h('div.card', h('div.toggle-row', h('div', h('b', 'Rated puzzles'), h('div.faint', settings.puzzleRated === false ? 'Casual: your puzzle rating stays the same' : 'Each first try changes your puzzle rating')),
+        h('label.switch', h('input', { type: 'checkbox', checked: settings.puzzleRated !== false, onchange: (e) => { settings.puzzleRated = e.target.checked; saveSettings(); renderInfo(lastFeedback); } }), h('i')))));
       info.append(h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Themes'),
         h('div.theme-chips', h('button' + (!theme ? '.on' : ''), { onclick: () => { theme = null; load(); } }, 'Any'),
           Object.entries(THEMES).map(([k, v]) => h('button' + (theme === k ? '.on' : ''), { onclick: () => { theme = k; load(); } }, v)))));
@@ -283,7 +297,7 @@ function renderHistory(root) {
       h('td', r.ok ? h('span.good', '✓ Solved') : h('span.bad', '✗ Failed')),
       h('td', r.pr),
       h('td.muted', (r.themes || []).map((t) => THEMES[t] || t).join(', ')),
-      h('td', deltaEl(r.d)),
+      h('td', r.casual ? h('span.faint', 'casual') : deltaEl(r.d)),
       h('td.muted', timeAgo(r.t)))))));
   root.append(card);
 }

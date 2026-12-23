@@ -1,16 +1,16 @@
 // A game against a bot: board, clocks, bot "speech", undo/hint (makes the game casual), draw
 // offers, resignation, result with the bot-rating change, and saving to history
-import { h, icon, avatarEl, toast, confirmBox, tcLabel, deltaEl } from '../ui.js';
-import { Board } from '../board.js';
-import { Chess } from '../lib/chess.js';
-import { engine } from '../engine.js';
-import { botMove, thinkTime, botAcceptsDraw, botResigns, uciToMove } from '../bots.js';
-import { botRating, saveBotRating, currentBotGame, addBotGame, local, settings } from '../store.js';
-import { rate, isProvisional } from '../elo.js';
-import { moveSound, sounds } from '../sound.js';
-import { premoveLegal, playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, gameOverReason, hasMatingMaterial, materialInfo, kingSquare, buildPgn } from '../gameview.js';
-import { online } from '../online.js';
-import { rankBadge, checkRankUp } from '../ranks.js';
+import { h, icon, avatarEl, toast, confirmBox, tcLabel, deltaEl } from '../ui.js?v=202612232019';
+import { Board } from '../board.js?v=202612232019';
+import { Chess } from '../lib/chess.js?v=202612232019';
+import { engine } from '../engine.js?v=202612232019';
+import { botMove, thinkTime, botAcceptsDraw, botResigns, uciToMove } from '../bots.js?v=202612232019';
+import { botRating, saveBotRating, currentBotGame, addBotGame, local, settings } from '../store.js?v=202612232019';
+import { rate, isProvisional } from '../elo.js?v=202612232019';
+import { moveSound, sounds } from '../sound.js?v=202612232019';
+import { premoveLegal, playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, gameOverReason, hasMatingMaterial, materialInfo, kingSquare, buildPgn } from '../gameview.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { rankBadge, checkRankUp } from '../ranks.js?v=202612232019';
 
 export function render(root) {
   const g = currentBotGame.get();
@@ -273,7 +273,7 @@ export function render(root) {
   }
   function rematch() {
     currentBotGame.set({ ...g, color: g.color === 'w' ? 'b' : 'w', moves: [], clocks: { w: g.base * 1000, b: g.base * 1000 },
-      rated: true, over: false, started: Date.now(), result: null, reason: null });
+      rated: g.chosenRated ?? g.rated, over: false, started: Date.now(), result: null, reason: null });
     window.dispatchEvent(new Event('cc-rerender'));
   }
 

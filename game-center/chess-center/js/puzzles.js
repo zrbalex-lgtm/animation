@@ -3,9 +3,9 @@
 //   and a bundled set generated and checked with Stockfish as an offline fallback.
 //   Common format: { id, source, fen (before the opponent's move), moves: [opponent move,
 //   ...solution], rating, themes, url }
-import { Chess } from './lib/chess.js';
-import { puzzleLocal } from './store.js';
-import { expected } from './elo.js';
+import { Chess } from './lib/chess.js?v=202612232019';
+import { puzzleLocal } from './store.js?v=202612232019';
+import { expected } from './elo.js?v=202612232019';
 
 let bundled = null;
 async function loadBundled() {

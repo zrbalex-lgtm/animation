@@ -1,6 +1,6 @@
 // Find players by username
-import { h, icon, avatarEl, loading, timeAgo } from '../ui.js';
-import { online } from '../online.js';
+import { h, icon, avatarEl, loading, timeAgo } from '../ui.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
 
 export function render(root) {
   root.append(h('div.page-head', h('div', h('h1', 'Players'), h('p', 'Search by username, open a profile and send a challenge.'))));

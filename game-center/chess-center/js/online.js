@@ -1,7 +1,7 @@
 // Online layer: Supabase auth (username + password), calls to the chess-center server
 // function (all writes are validated there), and realtime broadcast channels for live games
 // and notifications, with polling as a fallback.
-import { SUPABASE_URL, SUPABASE_KEY, FUNCTION_NAME, emailFor } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, FUNCTION_NAME, emailFor } from './config.js?v=202612232019';
 
 const listeners = new Set();
 let client = null;

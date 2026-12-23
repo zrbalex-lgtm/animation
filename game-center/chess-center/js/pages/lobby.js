@@ -1,8 +1,8 @@
 // Online lobby: quick pairing by time control, open games, invite links, challenges, active games
-import { h, icon, avatarEl, toast, tcLabel, tcCategory, timeAgo, loading, copyText, modal } from '../ui.js';
-import { TIME_CONTROLS } from './play.js';
-import { online } from '../online.js';
-import { sounds } from '../sound.js';
+import { h, icon, avatarEl, toast, tcLabel, tcCategory, timeAgo, loading, copyText, modal } from '../ui.js?v=202612232019';
+import { TIME_CONTROLS } from './play.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { sounds } from '../sound.js?v=202612232019';
 
 let pref = { tc: [180, 2], rated: true };
 

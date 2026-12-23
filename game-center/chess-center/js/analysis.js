@@ -1,8 +1,8 @@
 // Full-game analysis with Stockfish: an evaluation of every position, a grade for every
 // move (based on how much winning chance it gave away), the better move, accuracy per side
 // and the key moments where the game turned.
-import { Chess } from './lib/chess.js';
-import { engine } from './engine.js';
+import { Chess } from './lib/chess.js?v=202612232019';
+import { engine } from './engine.js?v=202612232019';
 
 export const GRADES = {
   great: { phrase: 'a great move', label: 'Great move', sym: '!!', color: '#26c2a3', note: 'The only good move — well found!' },

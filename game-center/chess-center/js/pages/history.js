@@ -1,8 +1,8 @@
 // Game history: bot games (this browser) and online games (server), each opens in review
-import { h, avatarEl, timeAgo, deltaEl, tcLabel, chart, loading } from '../ui.js';
-import { botGames, botRating } from '../store.js';
-import { online } from '../online.js';
-import { rankBadge } from '../ranks.js';
+import { h, avatarEl, timeAgo, deltaEl, tcLabel, chart, loading } from '../ui.js?v=202612232019';
+import { botGames, botRating } from '../store.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { rankBadge } from '../ranks.js?v=202612232019';
 
 let tab = 'bots';
 

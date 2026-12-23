@@ -1,9 +1,9 @@
 // Player profile: ratings, stats, rating charts, recent games and the challenge button
-import { h, icon, avatarEl, loading, chart, toast, modal, tcLabel, tcCategory, timeAgo } from '../ui.js';
-import { online } from '../online.js';
-import { TIME_CONTROLS } from './play.js';
-import { onlineGamesTable } from './history.js';
-import { rankBadge } from '../ranks.js';
+import { h, icon, avatarEl, loading, chart, toast, modal, tcLabel, tcCategory, timeAgo } from '../ui.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { TIME_CONTROLS } from './play.js?v=202612232019';
+import { onlineGamesTable } from './history.js?v=202612232019';
+import { rankBadge } from '../ranks.js?v=202612232019';
 
 export async function render(root, [username]) {
   if (!online.configured) { root.append(h('div.card.empty', 'Online features are not available.')); return; }

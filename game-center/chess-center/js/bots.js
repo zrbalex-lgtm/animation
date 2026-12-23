@@ -3,8 +3,8 @@
 //   with a "temperature" (weaker bots make bigger mistakes and sometimes play a random move);
 //   personalities nudge which candidates they like (captures, checks, castling...).
 //   From ~1350 up, Stockfish's own UCI_LimitStrength sets the strength (it accepts 1320-3190).
-import { Chess } from './lib/chess.js';
-import { engine } from './engine.js';
+import { Chess } from './lib/chess.js?v=202612232019';
+import { engine } from './engine.js?v=202612232019';
 
 // Opening lines (UCI); bots follow a line that matches the game so far
 const BOOK = {

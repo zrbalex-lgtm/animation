@@ -1,9 +1,9 @@
 // Home: quick links, your three ratings, a suggested bot, the daily puzzle and recent games
-import { h, icon, avatarEl, pieceUrl, timeAgo, deltaEl, chart, modal } from '../ui.js';
-import { botRating, puzzleLocal, botGames, currentBotGame, local } from '../store.js';
-import { BOTS } from '../bots.js';
-import { online } from '../online.js';
-import { rankProgress, rankLadder } from '../ranks.js';
+import { h, icon, avatarEl, pieceUrl, timeAgo, deltaEl, chart, modal } from '../ui.js?v=202612232019';
+import { botRating, puzzleLocal, botGames, currentBotGame, local } from '../store.js?v=202612232019';
+import { BOTS } from '../bots.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { rankProgress, rankLadder } from '../ranks.js?v=202612232019';
 
 export function render(root) {
   const name = online.user ? online.user.username : local.name;

@@ -502,3 +502,12 @@ a.list-row:hover, .list-row.click:hover { background: var(--panel2); cursor: poi
 .puzzle-info .rank-badge { margin-top: 4px; }
 .review-extra > div:first-child { grid-column: 1 / -1; }
 .review-extra .eval-graph svg { height: 170px; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+.auth-tabs button { text-align: center; }
+/* text inputs */
+input:not([type=checkbox]):not([type=range]), select, textarea {
+  width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--text);
+  font: inherit; font-size: 15px; outline: none; transition: border-color .15s, box-shadow .15s;
+}
+input:not([type=checkbox]):not([type=range]):focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input::placeholder { color: var(--faint); }

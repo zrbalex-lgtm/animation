@@ -1,14 +1,14 @@
 // Game review: replay a finished bot or online game and analyse it with Stockfish.
 // The analysis grades every move, shows the better move, draws an advantage graph and
 // lists the key moments where the game was won or lost.
-import { h, icon, avatarEl, loading, copyText, toast } from '../ui.js';
-import { Board } from '../board.js';
-import { Chess } from '../lib/chess.js';
-import { botGames } from '../store.js';
-import { engine } from '../engine.js';
-import { online } from '../online.js';
-import { moveList, navButtons, positionAt, bindArrows, sansFromUci, buildPgn } from '../gameview.js';
-import { analyseGame, cachedAnalysis, saveAnalysis, GRADES, GRADE_ORDER, winPct, evalText, whoIsWinning } from '../analysis.js';
+import { h, icon, avatarEl, loading, copyText, toast } from '../ui.js?v=202612232019';
+import { Board } from '../board.js?v=202612232019';
+import { Chess } from '../lib/chess.js?v=202612232019';
+import { botGames } from '../store.js?v=202612232019';
+import { engine } from '../engine.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { moveList, navButtons, positionAt, bindArrows, sansFromUci, buildPgn } from '../gameview.js?v=202612232019';
+import { analyseGame, cachedAnalysis, saveAnalysis, GRADES, GRADE_ORDER, winPct, evalText, whoIsWinning } from '../analysis.js?v=202612232019';
 
 const DEPTH = 13;
 

@@ -1,8 +1,8 @@
 // Ranks earned by rating. Every rating (bots, puzzles, online) uses the same ladder:
 // each rank spans 300 points in three divisions (III -> II -> I); Pawn (0-599) has two
 // divisions of 300, and Grandmaster (2400+) is the top.
-import { h, toast } from './ui.js';
-import { sounds } from './sound.js';
+import { h, toast } from './ui.js?v=202612232019';
+import { sounds } from './sound.js?v=202612232019';
 
 export const RANKS = [
   { name: 'Pawn', min: 0, piece: 'P', color: '#9aa3b2' },

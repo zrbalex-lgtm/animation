@@ -1,14 +1,14 @@
 // Live online game. The server is the source of truth: moves are sent to it and every
 // change comes back as a broadcast (with polling as a fallback). Clocks tick locally
 // between updates, corrected by the server's time.
-import { h, icon, avatarEl, toast, confirmBox, tcLabel, deltaEl, loading, copyText } from '../ui.js';
-import { Board } from '../board.js';
-import { Chess } from '../lib/chess.js';
-import { online } from '../online.js';
-import { settings } from '../store.js';
-import { moveSound, sounds } from '../sound.js';
-import { rankBadge, checkRankUp } from '../ranks.js';
-import { premoveLegal, playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, materialInfo, kingSquare } from '../gameview.js';
+import { h, icon, avatarEl, toast, confirmBox, tcLabel, deltaEl, loading, copyText } from '../ui.js?v=202612232019';
+import { Board } from '../board.js?v=202612232019';
+import { Chess } from '../lib/chess.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { settings } from '../store.js?v=202612232019';
+import { moveSound, sounds } from '../sound.js?v=202612232019';
+import { rankBadge, checkRankUp } from '../ranks.js?v=202612232019';
+import { premoveLegal, playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, materialInfo, kingSquare } from '../gameview.js?v=202612232019';
 
 const START = new Chess().fen();
 const STALE_MS = 20000;    // opponent shown as disconnected

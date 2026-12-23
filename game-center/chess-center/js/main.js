@@ -1,22 +1,22 @@
 // App shell: hash router, sidebar state, theme
-import { applyTheme, local, botRating } from './store.js';
-import { h, avatarEl, toast, tcLabel } from './ui.js';
-import { sounds } from './sound.js';
-import { online } from './online.js';
-import * as home from './pages/home.js';
-import * as play from './pages/play.js';
-import * as botgame from './pages/botgame.js';
-import * as puzzles from './pages/puzzles.js';
-import * as lobby from './pages/lobby.js';
-import * as onlinegame from './pages/onlinegame.js';
-import * as players from './pages/players.js';
-import * as profile from './pages/profile.js';
-import * as history from './pages/history.js';
-import * as review from './pages/review.js';
-import * as leaderboard from './pages/leaderboard.js';
-import * as settingsPage from './pages/settings.js';
-import * as auth from './pages/auth.js';
-import { rankBadge } from './ranks.js';
+import { applyTheme, local, botRating } from './store.js?v=202612232019';
+import { h, avatarEl, toast, tcLabel } from './ui.js?v=202612232019';
+import { sounds } from './sound.js?v=202612232019';
+import { online } from './online.js?v=202612232019';
+import * as home from './pages/home.js?v=202612232019';
+import * as play from './pages/play.js?v=202612232019';
+import * as botgame from './pages/botgame.js?v=202612232019';
+import * as puzzles from './pages/puzzles.js?v=202612232019';
+import * as lobby from './pages/lobby.js?v=202612232019';
+import * as onlinegame from './pages/onlinegame.js?v=202612232019';
+import * as players from './pages/players.js?v=202612232019';
+import * as profile from './pages/profile.js?v=202612232019';
+import * as history from './pages/history.js?v=202612232019';
+import * as review from './pages/review.js?v=202612232019';
+import * as leaderboard from './pages/leaderboard.js?v=202612232019';
+import * as settingsPage from './pages/settings.js?v=202612232019';
+import * as auth from './pages/auth.js?v=202612232019';
+import { rankBadge } from './ranks.js?v=202612232019';
 
 const routes = [
   [/^$/, home, 'home'],

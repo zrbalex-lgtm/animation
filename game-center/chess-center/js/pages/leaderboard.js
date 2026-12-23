@@ -1,7 +1,7 @@
 // Leaderboards: online rating, puzzle rating, most wins, best win streak
-import { h, avatarEl, loading } from '../ui.js';
-import { online } from '../online.js';
-import { rankBadge } from '../ranks.js';
+import { h, avatarEl, loading } from '../ui.js?v=202612232019';
+import { online } from '../online.js?v=202612232019';
+import { rankBadge } from '../ranks.js?v=202612232019';
 
 const BOARDS = {
   rating: ['Online rating', (p) => p.rating + (p.rated_games < 20 ? '?' : ''), (p) => `${p.wins}W ${p.draws}D ${p.losses}L`],

@@ -1,7 +1,7 @@
 // Pieces shared by the game screens: player bars with clocks and captured material, the
 // move list with navigation, and helpers to replay a game to any move.
-import { h, icon, avatarEl, fmtClock, pieceUrl } from './ui.js';
-import { Chess } from './lib/chess.js';
+import { h, icon, avatarEl, fmtClock, pieceUrl } from './ui.js?v=202612232019';
+import { Chess } from './lib/chess.js?v=202612232019';
 
 const VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const START = { p: 8, n: 2, b: 2, r: 2, q: 1 };

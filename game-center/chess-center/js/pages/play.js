@@ -1,14 +1,14 @@
 // Choose a bot: roster by tier with Elo, style and bio; time control and color; your bot rating
-import { h, icon, avatarEl, tcLabel } from '../ui.js';
-import { BOTS, TIERS, customBot } from '../bots.js';
-import { botRating, currentBotGame } from '../store.js';
-import { isProvisional } from '../elo.js';
-import { rankBadge } from '../ranks.js';
+import { h, icon, avatarEl, tcLabel } from '../ui.js?v=202612232019';
+import { BOTS, TIERS, customBot } from '../bots.js?v=202612232019';
+import { botRating, currentBotGame } from '../store.js?v=202612232019';
+import { isProvisional } from '../elo.js?v=202612232019';
+import { rankBadge } from '../ranks.js?v=202612232019';
 
 export const TIME_CONTROLS = [[0, 0], [60, 0], [180, 2], [300, 0], [600, 0], [900, 10], [1800, 0]];
 const STYLE_NAMES = { aggressive: 'Aggressive', tactical: 'Tactical', solid: 'Solid', positional: 'Positional', chaotic: 'Chaotic', casual: 'Casual' };
 
-let choice = { bot: null, tc: [0, 0], color: 'random', customElo: 1200 };
+let choice = { bot: null, tc: [0, 0], color: 'random', customElo: 1200, rated: true };
 
 export function render(root) {
   const resume = currentBotGame.get();
@@ -92,6 +92,11 @@ export function render(root) {
       h('div.seg', ['white', 'random', 'black'].map((c) => h('button' + (choice.color === c ? '.on' : ''), {
         onclick: () => { choice.color = c; renderPanel(); },
       }, c[0].toUpperCase() + c.slice(1)))),
+      h('h3', { style: { margin: '16px 0 8px' } }, 'Mode'),
+      h('div.seg', [[true, 'Rated'], [false, 'Casual']].map(([v, l]) => h('button' + (choice.rated === v ? '.on' : ''), {
+        onclick: () => { choice.rated = v; renderPanel(); },
+      }, l))),
+      h('p.faint', { style: { marginTop: '6px', fontSize: '12.5px' } }, choice.rated ? 'The result changes your bot rating.' : 'Just for fun — your bot rating stays the same.'),
       h('button.btn.primary.lg.block', { style: { marginTop: '18px' }, onclick: () => start(bot) }, icon('bolt'), 'Play ' + bot.name)));
   }
 
@@ -99,7 +104,7 @@ export function render(root) {
     const color = choice.color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : choice.color[0];
     currentBotGame.set({
       bot, color, base: choice.tc[0], inc: choice.tc[1], moves: [], clocks: { w: choice.tc[0] * 1000, b: choice.tc[0] * 1000 },
-      rated: true, started: Date.now(), over: false,
+      rated: choice.rated, chosenRated: choice.rated, started: Date.now(), over: false,
     });
     location.hash = '#/play/game';
   }
