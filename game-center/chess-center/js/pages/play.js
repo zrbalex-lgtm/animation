@@ -3,6 +3,7 @@ import { h, icon, avatarEl, tcLabel } from '../ui.js';
 import { BOTS, TIERS, customBot } from '../bots.js';
 import { botRating, currentBotGame } from '../store.js';
 import { isProvisional } from '../elo.js';
+import { rankBadge } from '../ranks.js';
 
 export const TIME_CONTROLS = [[0, 0], [60, 0], [180, 2], [300, 0], [600, 0], [900, 10], [1800, 0]];
 const STYLE_NAMES = { aggressive: 'Aggressive', tactical: 'Tactical', solid: 'Solid', positional: 'Positional', chaotic: 'Chaotic', casual: 'Casual' };
@@ -21,7 +22,7 @@ export function render(root) {
   root.append(h('div.page-head',
     h('div', h('h1', 'Play against bots'), h('p', 'Beat bots near your level to raise your bot rating. Using undo or hints makes a game casual.')),
     h('div.row',
-      h('div.rating-chip', h('span', 'BOT RATING'), h('b', r.rating + (isProvisional(r.games, 10) ? '?' : ''))),
+      h('div.rating-chip', h('span', 'BOT RATING'), h('b', r.rating + (isProvisional(r.games, 10) ? '?' : '')), rankBadge(r.rating, { size: 'sm' })),
       h('div.rating-chip', h('span', 'RECORD'), h('b', `${r.wins}/${r.draws}/${r.losses}`)))));
 
   if (resume && !resume.over) {
@@ -46,7 +47,7 @@ export function render(root) {
         const near = Math.abs(b.elo - r.rating) <= 150;
         const card = h('button.bot-card', { onclick: () => pick(b.id) },
           h('div.bot-face', { style: { background: b.avatar.split(':')[1] } }, h('img', { src: `pieces/cburnett/${b.avatar.split(':')[0]}.svg`, alt: '' })),
-          h('span.elo', b.elo),
+          h('span.elo', b.elo, h('br'), rankBadge(b.elo, { size: 'sm' })),
           h('h3', b.name),
           h('div.row', { style: { gap: '6px', marginTop: '4px' } }, h('span.pill', STYLE_NAMES[b.style]), near ? h('span.pill.accent', 'Good match') : null),
           h('p', b.bio));

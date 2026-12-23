@@ -17,6 +17,16 @@ A chess site for GitHub Pages inside the Game Center: https://zrbalex-lgtm.githu
   - Games have live clocks, draw offers, resignation, and handling for disconnects and reconnects.
   - You get an online Elo rating, leaderboards, profiles, game history, and review with engine evaluation.
 
+- **Ranks**: each rating (bots, puzzles, online) earns a rank from its own Elo.
+  - The ladder: Pawn (0–599), Knight (600), Bishop (900), Rook (1200), Queen (1500), King (1800), Master (2100), Grandmaster (2400+).
+  - Pawn has two divisions (II, I). Knight through Master have three (III, II, I) of 100 points each.
+  - You get a rank-up message when you climb.
+- **Game analysis** (Review → Analyse game): Stockfish checks every position.
+  - Each move gets a grade from how much winning chance it gave away: Great, Best, Excellent, Good, Book, Inaccuracy, Mistake or Blunder.
+  - For each move you see the better move with its line, and the punishing reply when you made a mistake.
+  - You also get accuracy per side, an advantage graph you can click, and the key moments where the game turned.
+  - Analyses are cached in the browser.
+
 ## How it's built
 - **Frontend**: static HTML/CSS/ES modules, with no build step.
   - `js/pages/*`: one file per screen.

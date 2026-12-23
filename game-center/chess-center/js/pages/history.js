@@ -2,6 +2,7 @@
 import { h, avatarEl, timeAgo, deltaEl, tcLabel, chart, loading } from '../ui.js';
 import { botGames, botRating } from '../store.js';
 import { online } from '../online.js';
+import { rankBadge } from '../ranks.js';
 
 let tab = 'bots';
 
@@ -22,7 +23,7 @@ export function render(root) {
   function drawBots() {
     const r = botRating;
     body.append(h('div.grid.g4', { style: { marginBottom: '16px' } },
-      h('div.card.stat', h('b', r.rating), h('span', 'Bot rating')),
+      h('div.card.stat', h('b', r.rating), h('span', 'Bot rating'), rankBadge(r.rating)),
       h('div.card.stat', h('b', r.best), h('span', 'Best')),
       h('div.card.stat', h('b', `${r.wins} / ${r.draws} / ${r.losses}`), h('span', 'Win / draw / loss')),
       h('div.card.stat', h('b', r.games ? Math.round((r.wins / r.games) * 100) + '%' : '–'), h('span', 'Win rate'))));

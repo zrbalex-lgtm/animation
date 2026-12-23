@@ -1,5 +1,5 @@
 // App shell: hash router, sidebar state, theme
-import { applyTheme, local } from './store.js';
+import { applyTheme, local, botRating } from './store.js';
 import { h, avatarEl, toast, tcLabel } from './ui.js';
 import { sounds } from './sound.js';
 import { online } from './online.js';
@@ -16,6 +16,7 @@ import * as review from './pages/review.js';
 import * as leaderboard from './pages/leaderboard.js';
 import * as settingsPage from './pages/settings.js';
 import * as auth from './pages/auth.js';
+import { rankBadge } from './ranks.js';
 
 const routes = [
   [/^$/, home, 'home'],
@@ -65,11 +66,11 @@ export function renderMe() {
   const u = online.user;
   if (u) {
     card.href = '#/u/' + u.username;
-    card.append(avatarEl(u.avatar), h('div.who', h('b', u.username), h('small', `${u.rating}${u.games < 20 ? '?' : ''} · puzzles ${u.puzzle_rating}`)));
+    card.append(avatarEl(u.avatar), h('div.who', h('b', u.username), h('small', `${u.rating}${u.games < 20 ? '?' : ''} · puzzles ${u.puzzle_rating}`), rankBadge(u.rating, { size: 'sm' })));
   } else {
     card.href = online.configured ? '#/login' : '#/settings';
     card.append(avatarEl(local.avatar),
-      h('div.who', h('b', local.name || 'Guest'), h('small', online.configured ? 'Log in to play online' : 'Offline mode')));
+      h('div.who', h('b', local.name || 'Guest'), h('small', online.configured ? 'Log in to play online' : 'Offline mode'), rankBadge(botRating.rating, { size: 'sm' })));
   }
 }
 

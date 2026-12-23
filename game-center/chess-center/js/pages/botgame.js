@@ -10,6 +10,7 @@ import { rate, isProvisional } from '../elo.js';
 import { moveSound, sounds } from '../sound.js';
 import { playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, gameOverReason, hasMatingMaterial, materialInfo, kingSquare, buildPgn } from '../gameview.js';
 import { online } from '../online.js';
+import { rankBadge, checkRankUp } from '../ranks.js';
 
 export function render(root) {
   const g = currentBotGame.get();
@@ -24,6 +25,7 @@ export function render(root) {
   let lastTick = null;
   let timer = null;
   let thinking = false;
+  let savedId = null;     // id of the finished game in the history (for the analysis link)
   const timed = g.base > 0;
 
   // --- layout ---
@@ -70,6 +72,8 @@ export function render(root) {
     const botInfo = { avatar: bot.avatar, username: bot.name, ratingText: String(bot.elo), badge: 'BOT' };
     const [top, bottom] = flipped ? [[meInfo, myColor], [botInfo, botColor]] : [[botInfo, botColor], [meInfo, myColor]];
     topBar.set(top[0]); bottomBar.set(bottom[0]);
+    const rankOfSide = (c) => rankBadge(c === myColor ? botRating.rating : bot.elo, { size: 'sm' });
+    topBar.extra(rankOfSide(top[1])); bottomBar.extra(rankOfSide(bottom[1]));
     topBar.material(mat[top[1]]); bottomBar.material(mat[bottom[1]]);
     const turn = chess.turn();
     topBar.clock(g.clocks[top[1]], !g.over && turn === top[1] && g.moves.length > 0, timed);
@@ -222,10 +226,13 @@ export function render(root) {
       botRating.history.push({ t: Date.now(), r: botRating.rating });
       botRating.history = botRating.history.slice(-300);
       saveBotRating();
+      setTimeout(() => checkRankUp(before, botRating.rating, 'bot'), 900);
+      document.dispatchEvent(new Event('cc-me'));
     }
     const sans = chess.history();
+    savedId = 'b' + Date.now().toString(36);
     addBotGame({
-      id: 'b' + Date.now().toString(36), date: new Date().toISOString(), bot: { id: bot.id, name: bot.name, elo: bot.elo, avatar: bot.avatar },
+      id: savedId, date: new Date().toISOString(), bot: { id: bot.id, name: bot.name, elo: bot.elo, avatar: bot.avatar },
       color: g.color, result, reason, score, moves: g.moves, sans, base: g.base, inc: g.inc, rated: g.rated && g.moves.length >= 2,
       delta, ratingAfter: botRating.rating,
       pgn: buildPgn({ white: g.color === 'w' ? me.name : bot.name, black: g.color === 'w' ? bot.name : me.name, result, sans }),
@@ -242,11 +249,12 @@ export function render(root) {
       h('h2', score === 1 ? 'You won!' : score === 0 ? `${bot.name} won` : 'Draw'),
       h('p', reason[0].toUpperCase() + reason.slice(1)),
       delta !== null ? h('div.row', { style: { justifyContent: 'center', marginBottom: '14px', gap: '8px' } },
-        h('span.muted', 'Bot rating'), h('b', botRating.rating), deltaEl(delta)) : h('p.faint', 'Casual game: rating unchanged'),
-      h('div.row', { style: { justifyContent: 'center' } },
+        h('span.muted', 'Bot rating'), h('b', botRating.rating), deltaEl(delta), rankBadge(botRating.rating)) : h('p.faint', 'Casual game: rating unchanged'),
+      h('div.row.wrap', { style: { justifyContent: 'center' } },
         h('button.btn.primary', { onclick: rematch }, 'Rematch'),
+        savedId ? h('a.btn', { href: `#/review/bot/${savedId}?analyse=1` }, icon('chart'), 'Analyse') : null,
         h('a.btn', { href: '#/play' }, 'New bot'),
-        h('button.btn', { onclick: () => banner.remove() }, 'Review')));
+        h('button.btn.ghost', { onclick: () => banner.remove() }, 'Close')));
     board.wrap.appendChild(banner);
   }
   function rematch() {

@@ -1,6 +1,7 @@
 // Leaderboards: online rating, puzzle rating, most wins, best win streak
 import { h, avatarEl, loading } from '../ui.js';
 import { online } from '../online.js';
+import { rankBadge } from '../ranks.js';
 
 const BOARDS = {
   rating: ['Online rating', (p) => p.rating + (p.rated_games < 20 ? '?' : ''), (p) => `${p.wins}W ${p.draws}D ${p.losses}L`],
@@ -31,7 +32,7 @@ export function render(root) {
         h('tbody', r.players.map((p, i) => h('tr.click' + (online.user && p.id === online.user.id ? '.me' : ''), { onclick: () => { location.hash = '#/u/' + p.username; } },
           h('td', h('b', i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1)),
           h('td', h('div.row', avatarEl(p.avatar, 'sm'), h('div', h('b', p.username), h('div.faint', sub(p))))),
-          h('td', h('b', { style: { fontSize: '18px' } }, value(p)))))))));
+          h('td', h('b', { style: { fontSize: '18px' } }, value(p)), kind === 'rating' || kind === 'puzzle' ? h('div', rankBadge(kind === 'rating' ? p.rating : p.puzzle_rating, { size: 'sm' })) : null)))))));
     } catch (e) {
       body.replaceChildren(h('div.card.empty', e.message));
     }

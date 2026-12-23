@@ -7,6 +7,7 @@ import { Chess } from '../lib/chess.js';
 import { online } from '../online.js';
 import { settings } from '../store.js';
 import { moveSound, sounds } from '../sound.js';
+import { rankBadge, checkRankUp } from '../ranks.js';
 import { playerBar, moveList, navButtons, positionAt, destsOf, bindArrows, materialInfo, kingSquare } from '../gameview.js';
 
 const START = new Chess().fen();
@@ -165,7 +166,7 @@ export async function render(root, [id]) {
     if (g.status === 'finished' || g.status === 'aborted') {
       const opp = myColor === 'w' ? g.black : myColor === 'b' ? g.white : null;
       if (opp) actions.append(h('button.btn.sm.primary', { onclick: () => rematch(opp) }, 'Rematch'));
-      if (g.status === 'finished') actions.append(h('a.btn.sm', { href: '#/review/online/' + g.id }, 'Review'));
+      if (g.status === 'finished') actions.append(h('a.btn.sm', { href: '#/review/online/' + g.id + '?analyse=1' }, icon('chart'), 'Analyse'));
       actions.append(h('a.btn.sm.ghost', { href: '#/online' }, 'Lobby'));
     }
   }
@@ -188,12 +189,17 @@ export async function render(root, [id]) {
       h('h2', !myColor ? resultLine().split(' · ')[0] : won ? 'You won!' : lost ? 'You lost' : 'Draw'),
       h('p', g.reason[0].toUpperCase() + g.reason.slice(1)),
       d !== null && d !== undefined && me ? h('div.row', { style: { justifyContent: 'center', marginBottom: '14px', gap: '8px' } },
-        h('span.muted', 'Rating'), h('b', (myColor === 'w' ? g.white_rating : g.black_rating) + d), deltaEl(d)) : (myColor ? h('p.faint', g.rated ? '' : 'Casual game') : null),
-      h('div.row', { style: { justifyContent: 'center' } },
+        h('span.muted', 'Rating'), h('b', (myColor === 'w' ? g.white_rating : g.black_rating) + d), deltaEl(d), rankBadge((myColor === 'w' ? g.white_rating : g.black_rating) + d)) : (myColor ? h('p.faint', g.rated ? '' : 'Casual game') : null),
+      h('div.row.wrap', { style: { justifyContent: 'center' } },
         myColor ? h('button.btn.primary', { onclick: () => rematch(myColor === 'w' ? g.black : g.white) }, 'Rematch') : null,
+        h('a.btn', { href: `#/review/online/${g.id}?analyse=1` }, icon('chart'), 'Analyse'),
         h('a.btn', { href: '#/online' }, 'New game'),
-        h('button.btn', { onclick: () => banner.remove() }, 'Close')));
+        h('button.btn.ghost', { onclick: () => banner.remove() }, 'Close')));
     board.wrap.appendChild(banner);
+    if (d !== null && d !== undefined && myColor) {
+      const before = myColor === 'w' ? g.white_rating : g.black_rating;
+      setTimeout(() => checkRankUp(before, before + d, 'online'), 900);
+    }
     online.refreshMe();
   }
 

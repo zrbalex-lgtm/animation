@@ -3,6 +3,7 @@ import { h, icon, avatarEl, loading, chart, toast, modal, tcLabel, tcCategory, t
 import { online } from '../online.js';
 import { TIME_CONTROLS } from './play.js';
 import { onlineGamesTable } from './history.js';
+import { rankBadge } from '../ranks.js';
 
 export async function render(root, [username]) {
   if (!online.configured) { root.append(h('div.card.empty', 'Online features are not available.')); return; }
@@ -26,8 +27,8 @@ export async function render(root, [username]) {
           : h('a.btn.primary', { href: '#/login' }, 'Log in to challenge'))));
 
   root.append(h('div.grid.g4', { style: { marginBottom: '16px' } },
-    h('div.card.stat', h('div.tag', 'Online rating'), h('b', p.rating + (p.rated_games < 20 ? '?' : '')), h('span', `best ${p.best_rating}`)),
-    h('div.card.stat', h('div.tag', 'Puzzle rating'), h('b', p.puzzle_rating), h('span', `${p.puzzles_solved} solved · ${puzzleTotal ? Math.round((p.puzzles_solved / puzzleTotal) * 100) : 0}% accuracy`)),
+    h('div.card.stat', h('div.tag', 'Online rating'), h('b', p.rating + (p.rated_games < 20 ? '?' : '')), h('span', `best ${p.best_rating}`), rankBadge(p.rating)),
+    h('div.card.stat', h('div.tag', 'Puzzle rating'), h('b', p.puzzle_rating), h('span', `${p.puzzles_solved} solved · ${puzzleTotal ? Math.round((p.puzzles_solved / puzzleTotal) * 100) : 0}% accuracy`), rankBadge(p.puzzle_rating)),
     h('div.card.stat', h('div.tag', 'Record'), h('b', `${p.wins} / ${p.draws} / ${p.losses}`), h('span', `${p.games} games · ${winRate}% wins`)),
     h('div.card.stat', h('div.tag', 'Win streak'), h('b', p.win_streak), h('span', `best ${p.best_streak}`))));
 

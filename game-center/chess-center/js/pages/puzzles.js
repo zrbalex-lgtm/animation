@@ -9,6 +9,7 @@ import { puzzleLocal, savePuzzleLocal } from '../store.js';
 import { moveSound, sounds } from '../sound.js';
 import { destsOf, kingSquare } from '../gameview.js';
 import { online } from '../online.js';
+import { rankBadge, checkRankUp } from '../ranks.js';
 
 let theme = null;
 
@@ -153,6 +154,7 @@ export function render(root, [mode = 'rated']) {
       return;
     }
     let delta, after;
+    const beforeRating = myRating();
     if (online.user) {
       try {
         const r = await online.call('puzzle_result', {
@@ -177,6 +179,7 @@ export function render(root, [mode = 'rated']) {
       puzzleLocal.history.push({ id: p.id, t: Date.now(), ok: success, pr: p.rating, d: delta ?? null, r: after ?? puzzleLocal.rating, themes: p.themes.slice(0, 4) });
       savePuzzleLocal();
     }
+    if (after !== undefined) checkRankUp(beforeRating, after, 'puzzle');
     lastFeedback = success
       ? { kind: 'ok', title: 'Solved!', delta }
       : { kind: 'no', title: 'That\'s not it.', text: 'Try again, or see the solution.', delta };
@@ -217,7 +220,8 @@ export function render(root, [mode = 'rated']) {
     const playerColor = p ? (new Chess(p.fen).turn() === 'w' ? 'b' : 'w') : 'w';
     info.append(h('div.card',
       h('div.card-head', h('div', h('div.tag', mode === 'streak' ? 'Streak' : mode === 'daily' ? 'Daily puzzle' : 'Your puzzle rating'),
-        h('div.row', h('b', { style: { fontSize: '30px', fontFamily: 'var(--display)' } }, mode === 'streak' ? streak.count : rating), fb && fb.delta !== undefined ? deltaEl(fb.delta) : null)),
+        h('div.row', h('b', { style: { fontSize: '30px', fontFamily: 'var(--display)' } }, mode === 'streak' ? streak.count : rating), fb && fb.delta !== undefined ? deltaEl(fb.delta) : null),
+        mode === 'streak' ? null : rankBadge(rating)),
       p ? h('div', { style: { textAlign: 'right' } }, h('div.tag', 'Puzzle'), h('b', p.rating)) : null),
       p ? h('div.row', { style: { gap: '8px' } }, h('span', { style: { width: '14px', height: '14px', borderRadius: '4px', background: playerColor === 'w' ? '#fff' : '#111', border: '1px solid var(--line)' } }),
         h('b', done ? 'Puzzle complete' : `Find the best move for ${playerColor === 'w' ? 'White' : 'Black'}`)) : null,

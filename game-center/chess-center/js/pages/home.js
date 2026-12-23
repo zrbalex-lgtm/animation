@@ -1,8 +1,9 @@
 // Home: quick links, your three ratings, a suggested bot, the daily puzzle and recent games
-import { h, icon, avatarEl, pieceUrl, timeAgo, deltaEl, chart } from '../ui.js';
+import { h, icon, avatarEl, pieceUrl, timeAgo, deltaEl, chart, modal } from '../ui.js';
 import { botRating, puzzleLocal, botGames, currentBotGame, local } from '../store.js';
 import { BOTS } from '../bots.js';
 import { online } from '../online.js';
+import { rankProgress, rankLadder } from '../ranks.js';
 
 export function render(root) {
   const name = online.user ? online.user.username : local.name;
@@ -23,12 +24,16 @@ export function render(root) {
 
   // Ratings
   const online_ = online.user;
-  root.append(h('div.grid.g3', { style: { margin: '18px 0' } },
-    h('a.card.stat', { href: '#/play' }, h('div.tag', 'Bot rating'), h('b', botRating.rating), h('span', `${botRating.games} games · best ${botRating.best}`)),
-    h('a.card.stat', { href: '#/puzzles' }, h('div.tag', 'Puzzle rating'), h('b', online_ ? online_.puzzle_rating : puzzleLocal.rating), h('span', `${online_ ? online_.puzzles_solved : puzzleLocal.solved} solved`)),
-    online_
-      ? h('a.card.stat', { href: '#/u/' + online_.username }, h('div.tag', 'Online rating'), h('b', online_.rating + (online_.games < 20 ? '?' : '')), h('span', `${online_.games} games · ${online_.wins} wins`))
-      : h('a.card.stat', { href: online.configured ? '#/signup' : '#/online' }, h('div.tag', 'Online rating'), h('b', '—'), h('span', online.configured ? 'Create an account to play online' : 'Online play unavailable'))));
+  // Ranks: one per rating, with progress to the next division
+  const ratings = { Bots: botRating.rating, Puzzles: online_ ? online_.puzzle_rating : puzzleLocal.rating };
+  if (online_) ratings.Online = online_.rating;
+  root.append(h('div.card', { style: { margin: '18px 0' } },
+    h('div.card-head', h('h3', 'Your ranks'), h('button.btn.sm.ghost', { onclick: () => modal({ title: 'All ranks', body: h('div', h('p.muted', { style: { marginBottom: '10px' } }, 'Reach a rating to earn the rank. From Knight up, each rank has three divisions (III → II → I) of 100 points; Grandmaster starts at 2400.'), rankLadder(ratings)) }) }, icon('trophy'), 'All ranks')),
+    h('div.grid', { style: { gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '6px 22px' } },
+      h('a', { href: '#/play' }, rankProgress('Bot rating', botRating.rating)),
+      h('a', { href: '#/puzzles' }, rankProgress('Puzzle rating', ratings.Puzzles)),
+      online_ ? h('a', { href: '#/u/' + online_.username }, rankProgress('Online rating', online_.rating))
+        : h('a.rank-row', { href: online.configured ? '#/signup' : '#/online' }, h('div', h('div.tag', 'Online rating'), h('b', '—'), h('div.faint', online.configured ? 'Create an account to get an online rank' : 'Online play unavailable'))))));
 
   // Suggested bot: the closest above your rating
   const sorted = BOTS.slice().sort((a, b) => Math.abs(a.elo - botRating.rating - 50) - Math.abs(b.elo - botRating.rating - 50));

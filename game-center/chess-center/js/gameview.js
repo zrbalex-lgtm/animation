@@ -61,13 +61,16 @@ export function moveList(onJump) {
   let cur = -1;
   const api = {
     el,
-    render(sans, current = sans.length) {
+    // grades (optional): per move { sym, color } from the game analysis
+    render(sans, current = sans.length, grades = null) {
       el.innerHTML = '';
       for (let i = 0; i < sans.length; i += 2) {
         el.append(h('div.n', i / 2 + 1 + '.'));
         for (const j of [i, i + 1]) {
           if (j >= sans.length) { el.append(h('div')); continue; }
-          el.append(h('div.m' + (j + 1 === current ? '.cur' : ''), { onclick: () => onJump(j + 1) }, sans[j]));
+          const gr = grades && grades[j];
+          el.append(h('div.m' + (j + 1 === current ? '.cur' : ''), { onclick: () => onJump(j + 1), style: gr && gr.sym ? { color: gr.color } : null },
+            sans[j], gr && gr.sym ? h('sup.gsym', gr.sym) : null));
         }
       }
       cur = current;
