@@ -823,7 +823,7 @@
   <button id="gameCenterBtn" class="btn" onclick="location.href='../'">Back to Game Center</button>
   <div id="titleHint" class="title-hint"></div>
   <div id="startControls" class="controls small"></div>
-  <div class="title-footer"><span>Mine Clone (phase 23)</span><span>Not an official Minecraft product</span></div>
+  <div class="title-footer"><span>Mine Clone (phase 24)</span><span>Not an official Minecraft product</span></div>
 </div>
 
 <!-- Pause menu -->
@@ -9626,8 +9626,11 @@ function tryAttackMob(charge = 1) {
 //   looter    - loots the chests on the pyramid, then gets wood/stone tools if it still
 //               needs a weapon, then hunts
 //   farmer    - skips the middle: chops a tree, makes wooden then stone tools, then hunts
-// All bots fight back when hit, attack the player and each other, pick up dropped items,
-// wear armor they find, and run away (eating if they have food) when their health is low.
+// On top of that every bot rolls a fighting style (aggressive, defensive, tactical,
+// unpredictable) and personal traits (reaction time, aim, nerve, footwork, greed). Bots size up
+// fights before taking them, aim with a turn speed and wobble instead of snapping, strafe, dodge,
+// w-tap, flank and jump-crit, go for valuable loot on the ground, retreat from fights they are
+// losing or when outnumbered, and get bolder (and hunt further) as the match thins out.
 // =====================================================================
 // One bot on every spawn block the player isn't standing on
 const BOT_COUNT = PEDESTAL_COUNT - 1;
@@ -9648,14 +9651,22 @@ for (let k = BOT_SHIRTS.length; k < BOT_COUNT; k++) {
 }
 
 // Every spawn also rolls how good the bot is: 1 (20%), 2 (70%), 3 (10%)
-//   1 Clumsy - sprints only now and then, loots/crafts/mines slowly, slow and sloppy hits
-//   2 Normal - the standard bot
-//   3 Smart  - sprints everywhere, fast at everything, jump-crits, uses a shield between its
-//              own hits, switches to an axe against raised shields, picks off weak targets
+//   1 Clumsy - sprints only now and then, loots/crafts/mines slowly, slow reactions, shaky aim,
+//              spam-clicks half-charged swings, often misreads fights
+//   2 Normal - the standard bot: decent aim and footwork, sprint-jumps, some crits
+//   3 Smart  - sprints everywhere, fast at everything, quick reactions, leads moving targets,
+//              full-charge hits, jump-crits, dodges, uses a shield between its own hits,
+//              switches to an axe against raised shields, picks off weak and busy targets
+//   Combat: reaction time (s), aim wobble (rad), turn speed (rad/s), how much it misjudges a
+//   fight, footwork/crits/dodging/strafing amounts, lead on moving targets (s), and the attack
+//   charge it waits for (clumsy bots spam half-charged swings that do less damage)
 const BOT_SKILLS = {
-  1: { name: 'Clumsy', lootTime: 2.2, craftStep: 1.5, mineSpeed: 0.7, pause: [0.9, 1.8], miss: 0.25, targetDelay: 2, fleeHealth: 4, smart: false },
-  2: { name: 'Normal', lootTime: 0.8, craftStep: 0.6, mineSpeed: 1, pause: [0.4, 1.0], miss: 0, targetDelay: 1, fleeHealth: 6, smart: false },
-  3: { name: 'Smart', lootTime: 0.4, craftStep: 0.35, mineSpeed: 1, pause: [0.05, 0.2], miss: 0, targetDelay: 0.5, fleeHealth: 8, smart: true },
+  1: { name: 'Clumsy', lootTime: 2.2, craftStep: 1.5, mineSpeed: 0.7, miss: 0.12, targetDelay: 2, fleeHealth: 4, smart: false,
+    reaction: 0.55, aimError: 0.2, turnSpeed: 5, misjudge: 0.35, footwork: 0.3, crits: 0.15, dodge: 0.2, strafe: 0.4, lead: 0, charge: [0.15, 0.8] },
+  2: { name: 'Normal', lootTime: 0.8, craftStep: 0.6, mineSpeed: 1, miss: 0, targetDelay: 1, fleeHealth: 6, smart: false,
+    reaction: 0.32, aimError: 0.09, turnSpeed: 9, misjudge: 0.18, footwork: 0.75, crits: 0.5, dodge: 0.55, strafe: 0.75, lead: 0.06, charge: [0.85, 1] },
+  3: { name: 'Smart', lootTime: 0.4, craftStep: 0.35, mineSpeed: 1, miss: 0, targetDelay: 0.5, fleeHealth: 8, smart: true,
+    reaction: 0.18, aimError: 0.035, turnSpeed: 16, misjudge: 0.08, footwork: 1, crits: 1, dodge: 1, strafe: 1, lead: 0.12, charge: [0.95, 1] },
 };
 function rollBotSkill() {
   const r = Math.random();
@@ -9702,7 +9713,7 @@ function createAdminTag(personality, skill) {
   canvas.width = 512;
   canvas.height = 64;
   const g = canvas.getContext('2d');
-  const text = personality.toUpperCase() + '  skill ' + skill + '/3';
+  const text = personality.toUpperCase() + '  ' + skill + '/3';
   g.font = 'bold 36px monospace';
   const w = Math.min(512, g.measureText(text).width + 24);
   g.fillStyle = 'rgba(120, 0, 0, 0.55)';
@@ -9754,7 +9765,8 @@ function createBot(name, personality, shirt, x, z, skill = 2) {
   const offGroup = new THREE.Group();
   offGroup.position.set(0, -10 * PX, -1 * PX);
   model.armL.add(offGroup);
-  const adminTag = createAdminTag(personality, skill);
+  const style = rollBotStyle(personality);
+  const adminTag = createAdminTag(personality + ' ' + style, skill);
   adminTag.position.y = 2.45;
   adminTag.visible = adminMode;
   model.root.add(adminTag);
@@ -9765,7 +9777,14 @@ function createBot(name, personality, shirt, x, z, skill = 2) {
   scene.add(model.root);
 
   const b = {
-    name, personality, skill, shirt,
+    name, personality, skill, shirt, style,
+    traits: rollBotTraits(style, skill),
+    // Combat AI state (see botThink / botHunt)
+    thinkTimer: Math.random() * 0.3, thinkPeriod: 0.3, combatMode: null, modeTimer: 0, justHit: false,
+    aimNoise: 0, aimNoiseTarget: 0, reactDelay: 0, wantCharge: 0.9, weaveClock: Math.random() * 6,
+    lastAdvantage: 1, stageBeforeFight: null, noTargetTime: 0, unreachTime: 0, ignoreTarget: null, ignoreTimer: 0,
+    lootItem: null, lootTime: 0, idlePause: 0, mood: BOT_STYLES[Math.floor(Math.random() * 3)], moodTimer: 10,
+    regenBoost: 0, combatBlocked: 0,
     def: BOT_DEF,
     pos: new THREE.Vector3(x, y, z),
     vel: new THREE.Vector3(),
@@ -9782,7 +9801,7 @@ function createBot(name, personality, shirt, x, z, skill = 2) {
     obstacle: null,
     mine: null, digSound: 0,
     wantX: 0, wantZ: 0, wantJump: false, forceJump: false,
-    standY: 0, attackTimer: 0, attackPause: 0.5,
+    standY: 0, attackTimer: 0,
     craftQueue: [], craftTimer: 0,
     digStartY: null,             // ground level where it started digging down
     target: null, attacker: null, targetTimer: 0,
@@ -9983,6 +10002,18 @@ function botMine(x, y, z, dt) {
 function botHandleObstacle() {
   const speed = Math.hypot(bot.wantX, bot.wantZ);
   if (speed < 0.1 || !bot.onGround) return;
+  // In a close fight it doesn't stop to dig: it hops up or strafes the other way first
+  const closeFight = bot.stage === 'hunt' && bot.target && bot.target.pos.distanceTo(bot.pos) < 8;
+  if (closeFight && bot.combatBlocked < 1.5) {
+    const fyy = Math.floor(bot.pos.y + 0.01);
+    const ax = Math.floor(bot.pos.x + bot.wantX / speed * 0.7), az = Math.floor(bot.pos.z + bot.wantZ / speed * 0.7);
+    if (isSolid(ax, fyy, az) && !isSolid(ax, fyy + 1, az) && !isSolid(ax, fyy + 2, az)) bot.forceJump = true;
+    else {
+      bot.strafeDir = -bot.strafeDir;
+      bot.modeTimer = Math.min(bot.modeTimer, 0.1);
+    }
+    return;
+  }
   const dx = bot.wantX / speed, dz = bot.wantZ / speed;
   const fy = Math.floor(bot.pos.y + 0.01);
   const candidates = [
@@ -10171,6 +10202,728 @@ function botPlaceFurnace() {
     return data;
   }
   return null;
+}
+
+// =====================================================================
+// Bot combat AI: playstyles, traits, situation assessment, aiming, combat movement, ground
+// loot and decisions. The gear-up plan (trees, stone, iron, chests) stays in updateBotPlan;
+// these helpers decide when to fight, whom, how, when to back off and what to pick up.
+// =====================================================================
+
+// How a bot fights (rolled per spawn, independent of its gear-up personality)
+//   aggressive    - closes in fast, keeps pressure on, jump-crits, rarely backs down
+//   defensive     - keeps its distance, waits for the enemy to come, steps in when its hit
+//                   is ready, uses a shield, leaves bad fights early
+//   tactical      - keeps ideal spacing, flanks, picks weak or busy targets, w-taps, retreats
+//                   when the numbers are bad
+//   unpredictable - switches moods, random jumps, feints and odd angles
+const BOT_STYLES = ['aggressive', 'defensive', 'tactical', 'unpredictable'];
+const STYLE_TUNING = {
+  aggressive:    { courage: 0.85, fleeAdj: -2, engage: 12, spacing: [2.0, 2.5], wtap: 0.25, critJump: 0.8, dodge: 0.7, greed: 0.8 },
+  defensive:     { courage: 0.35, fleeAdj: 2,  engage: 5,  spacing: [2.8, 3.2], wtap: 0.6,  critJump: 0.3, dodge: 1.2, greed: 1.0 },
+  tactical:      { courage: 0.6,  fleeAdj: 0,  engage: 8,  spacing: [2.5, 2.9], wtap: 0.7,  critJump: 0.6, dodge: 1.0, greed: 1.2 },
+  unpredictable: { courage: 0.6,  fleeAdj: 0,  engage: 9,  spacing: [2.0, 3.2], wtap: 0.4,  critJump: 0.5, dodge: 0.8, greed: 1.0 },
+};
+const randRange = (a, b) => a + Math.random() * (b - a);
+// Roughly normal noise (sum of uniforms), mean 0, spread ~1
+const gaussNoise = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.4;
+
+function rollBotStyle(personality) {
+  if (personality === 'aggressor' && Math.random() < 0.6) return 'aggressive';
+  if (personality === 'farmer' && Math.random() < 0.3) return 'defensive';
+  return BOT_STYLES[Math.floor(Math.random() * BOT_STYLES.length)];
+}
+
+// Personal quirks on top of skill and style, so no two bots play exactly alike
+function rollBotTraits(style, skill) {
+  const S = BOT_SKILLS[skill], ST = STYLE_TUNING[style];
+  return {
+    reaction: S.reaction * randRange(0.75, 1.3),          // seconds before reacting to changes
+    aimError: S.aimError * randRange(0.7, 1.4),           // radians of aim wobble
+    turnSpeed: S.turnSpeed * randRange(0.8, 1.25),        // radians per second
+    courage: Math.min(1, Math.max(0.1, ST.courage + randRange(-0.15, 0.15))),
+    greed: ST.greed * randRange(0.7, 1.3),                // interest in loot on the ground
+    spacing: randRange(ST.spacing[0], ST.spacing[1]),     // preferred melee distance
+    wtap: Math.min(1, ST.wtap * S.footwork * randRange(0.7, 1.3)),
+    critJump: Math.min(1, ST.critJump * S.crits * randRange(0.7, 1.3)),
+    dodge: ST.dodge * S.dodge * randRange(0.7, 1.3),
+    jumpy: style === 'unpredictable' ? randRange(0.3, 0.8) : randRange(0, 0.25), // random hops
+    weave: randRange(0.2, 0.9),                           // side-to-side wobble when running in
+    lead: S.lead,                                         // how far ahead it aims at moving targets
+  };
+}
+
+// --- reading the situation ---
+
+// Strongest weapon in any bot's items (not just the current bot)
+function bestWeaponOf(b) {
+  let best = null, bestDps = 1 / 0.25;
+  for (const [id, n] of b.items) {
+    if (n <= 0 || !(isTool(id) || isSuper(id))) continue;
+    const dps = weaponDamage(id) / attackCooldownTime(id);
+    if (dps > bestDps) {
+      best = id;
+      bestDps = dps;
+    }
+  }
+  return best;
+}
+
+// What the bot can see about a fighter: health, armor, weapon, attack charge and facing
+function combatStats(e) {
+  if (e.isPlayer) {
+    const held = inventory[selectedSlot];
+    const weapon = held ? held.id : null;
+    const { points, toughness } = armorTotals();
+    return {
+      health: player.health + (player.absorption || 0), points, toughness, weapon,
+      charge: attackCharge(), yaw: player.yaw, blocking: shieldUp(), vel: player.vel,
+    };
+  }
+  let points = 0, toughness = 0;
+  for (const id of e.armor) {
+    if (id === null) continue;
+    points += ARMOR[id].points;
+    toughness += ARMOR[id].toughness;
+  }
+  const weapon = e.stage === 'hunt' ? e.heldId : bestWeaponOf(e);
+  return {
+    health: e.health, points, toughness, weapon,
+    charge: Math.min(1, e.attackTimer / attackCooldownTime(e.heldId)), yaw: e.yaw, blocking: botShieldUp(e), vel: e.vel,
+  };
+}
+const weaponDps = (id) => weaponDamage(id) / attackCooldownTime(id);
+// Health it takes to bring a fighter down against a weapon, counting armor
+function effectiveHealth(s, hitDamage) {
+  const reduce = s.points > 0 ? Math.min(20, Math.max(s.points / 5, s.points - hitDamage / (2 + s.toughness / 4))) / 25 : 0;
+  return s.health / Math.max(0.2, 1 - reduce);
+}
+
+// > 1: the bot should win the trade (it kills faster than it dies); < 1: it should lose.
+// Bots misjudge a little (more when they are clumsy), so they don't play perfectly.
+function botAdvantage(target, me = bot) {
+  const mine = combatStats(me), theirs = combatStats(target);
+  const myWeapon = me === bot ? botWeapon() : mine.weapon;
+  const myDps = weaponDps(myWeapon), theirDps = weaponDps(theirs.weapon);
+  const myTime = effectiveHealth(mine, weaponDamage(theirs.weapon)) / theirDps;   // how long I survive
+  const theirTime = effectiveHealth(theirs, weaponDamage(myWeapon)) / myDps;     // how long they survive
+  const misjudge = 1 + gaussNoise() * botSkill(me).misjudge;
+  return Math.max(0.05, (myTime / theirTime) * misjudge);
+}
+
+// Enemies around the bot: { e, d } sorted by distance
+function botEnemiesNear(range) {
+  const out = [];
+  for (const e of [PLAYER_ENTITY, ...bots]) {
+    if (e === bot || !entityAlive(e)) continue;
+    const d = e.pos.distanceTo(bot.pos);
+    if (d < range) out.push({ e, d });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+// Is this fighter going after the bot? (a bot targeting it, or the player close and facing it)
+function isHuntingBot(e) {
+  if (e.isPlayer) {
+    const dx = bot.pos.x - player.pos.x, dz = bot.pos.z - player.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    return d < 8 && (-Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz) / d > 0.8;
+  }
+  return e.target === bot && e.stage === 'hunt';
+}
+// Is the fighter about to swing at the bot? (charged, facing it, in reach)
+function threatensBot(e, stats) {
+  const dx = bot.pos.x - e.pos.x, dz = bot.pos.z - e.pos.z;
+  const d = Math.hypot(dx, dz) || 1;
+  if (d > 3.8 || stats.charge < 0.85) return false;
+  return (-Math.sin(stats.yaw) * dx - Math.cos(stats.yaw) * dz) / d > 0.85;
+}
+
+// How much of the field is still alive: 1 at the start, close to 0 near the end
+let botMatchPhase = 1;
+
+// --- ground loot ---
+
+// How much the bot wants an item lying on the ground (0 = not interested)
+function botItemValue(id, count) {
+  if (isSuper(id)) return 120;
+  if (isArmor(id)) {
+    const worn = bot.armor[ARMOR[id].slot];
+    const gain = ARMOR[id].points - (worn === null ? 0 : ARMOR[worn].points);
+    return gain > 0 ? 6 + gain * 7 : 0;
+  }
+  if (isTool(id)) {
+    const cur = botWeapon();
+    const gain = weaponDps(id) - weaponDps(cur);
+    if (gain > 0.3 && (TOOLS[id].type === 'sword' || TOOLS[id].type === 'axe')) return 10 + gain * 9;
+    return botBestTool(TOOLS[id].type) === null ? 4 : 0;
+  }
+  switch (id) {
+    case ITEM.GOLDEN_APPLE: return 30;
+    case ITEM.SHIELD: return botCount(ITEM.SHIELD) > 0 ? 0 : 18;
+    case ITEM.DIAMOND: return 10 + Math.min(count, 5) * 2;
+    case ITEM.IRON_INGOT: return 5 + Math.min(count, 6);
+    case ITEM.RAW_IRON: return 3 + Math.min(count, 4);
+    case ITEM.GOLD_INGOT: return 3;
+    case ITEM.EMERALD: return 2;
+  }
+  if (isFood(id)) return (bot.health < 14 ? 8 : 3) + Math.min(count, 6) * 0.5;
+  return 0;
+}
+
+// Best item worth walking to (value over distance, scaled by greed)
+function botFindLoot(range) {
+  let best = null, bestScore = 0;
+  for (const it of items) {
+    if (typeof it.damage === 'object' || it.pickupDelay > 1.5) continue;
+    const dy = it.pos.y - bot.pos.y;
+    if (dy < -4 || dy > 3) continue;
+    const d = Math.hypot(it.pos.x - bot.pos.x, it.pos.z - bot.pos.z);
+    if (d > range) continue;
+    const v = botItemValue(it.id, it.count);
+    if (v <= 0) continue;
+    const score = v / (d + 4) * bot.traits.greed;
+    if (score > bestScore) {
+      bestScore = score;
+      best = it;
+    }
+  }
+  return bestScore > 0.6 ? best : null;
+}
+
+// --- aiming and moving ---
+
+// Turns body and head toward a direction at the bot's turn speed (not instantly)
+function botTurnToward(yaw, pitch, dt) {
+  const step = bot.traits.turnSpeed * dt;
+  const dy = wrapAngle(yaw - bot.yaw);
+  bot.yaw += Math.max(-step, Math.min(step, dy));
+  bot.pitch += Math.max(-step, Math.min(step, pitch - bot.pitch));
+}
+
+// Would stepping here be dangerous? (lava, or a drop of 4+ blocks)
+function botHazardAt(x, z) {
+  const fx = Math.floor(x), fz = Math.floor(z), fy = Math.floor(bot.pos.y + 0.01);
+  for (const y of [fy, fy + 1]) if (getBlock(fx, y, fz) === BLOCK.LAVA) return true;
+  if (isSolid(fx, fy, fz)) return false; // a wall, not a hole (walls are handled elsewhere)
+  for (let d = 1; d <= 5; d++) {
+    const b = getBlock(fx, fy - d, fz);
+    if (b === BLOCK.LAVA) return true;
+    if (b === BLOCK.WATER || isSolid(fx, fy - d, fz)) return d > 4;
+  }
+  return true;
+}
+
+// Sets the wanted velocity in a direction without turning the body (combat, fleeing), steering
+// around lava and cliffs; returns false if every direction nearby is dangerous
+function botMoveDir(dx, dz, speed) {
+  const len = Math.hypot(dx, dz);
+  if (len < 0.01 || speed <= 0) {
+    botStop();
+    return true;
+  }
+  dx /= len;
+  dz /= len;
+  if (!bot.onGround) {
+    // In the air: if it is about to land in something bad, pull back
+    const vx = bot.vel.x, vz = bot.vel.z, v = Math.hypot(vx, vz);
+    if (v > 0.5 && botHazardAt(bot.pos.x + vx * 0.3, bot.pos.z + vz * 0.3)) {
+      bot.wantX = -vx / v * speed;
+      bot.wantZ = -vz / v * speed;
+      return false;
+    }
+  }
+  if (bot.onGround) {
+    const far = speed > WALK_SPEED + 0.1; // sprinting covers more ground: look further ahead
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]) {
+      const c = Math.cos(turn), s = Math.sin(turn);
+      const rx = dx * c - dz * s, rz = dx * s + dz * c;
+      if (!botHazardAt(bot.pos.x + rx * 0.9, bot.pos.z + rz * 0.9) &&
+          !(far && botHazardAt(bot.pos.x + rx * 1.8, bot.pos.z + rz * 1.8))) {
+        bot.wantX = rx * speed;
+        bot.wantZ = rz * speed;
+        return true;
+      }
+    }
+    botStop();
+    return false;
+  }
+  bot.wantX = dx * speed;
+  bot.wantZ = dz * speed;
+  return true;
+}
+
+// Eating: one food item every EAT_TIME; golden apples heal a lot and speed up healing
+function botEat(dt) {
+  let food = null;
+  if (bot.health < 10 && botCount(ITEM.GOLDEN_APPLE) > 0) food = ITEM.GOLDEN_APPLE;
+  else {
+    for (const [id, n] of bot.items) {
+      if (n > 0 && isFood(id) && id !== ITEM.GOLDEN_APPLE) {
+        food = id;
+        break;
+      }
+    }
+    if (food === null && botCount(ITEM.GOLDEN_APPLE) > 0) food = ITEM.GOLDEN_APPLE;
+  }
+  if (food === null) return false;
+  bot.heldId = food;
+  bot.eatTimer += dt;
+  if (bot.eatTimer >= EAT_TIME) {
+    bot.eatTimer = 0;
+    botTake(food);
+    if (food === ITEM.GOLDEN_APPLE) {
+      bot.health = Math.min(BOT_MAX_HEALTH, bot.health + 4);
+      bot.regenBoost = 5;
+    } else {
+      bot.health = Math.min(BOT_MAX_HEALTH, bot.health + Math.ceil(FOODS[food].food / 2));
+    }
+    if (botVolume() > 0) playBurpSound();
+  }
+  return true;
+}
+
+// --- decisions ---
+
+// Should the bot get out of this fight? (low health, a fight it is losing, or outnumbered)
+function botShouldFlee(target) {
+  const S = botSkill(), ST = STYLE_TUNING[bot.style];
+  let limit = S.fleeHealth + ST.fleeAdj + (bot.style === 'unpredictable' ? Math.round(randRange(-2, 2)) : 0);
+  // Almost won? Aggressive bots go for the kill instead of running
+  if (target && bot.style === 'aggressive' && combatStats(target).health <= 4) limit -= 2;
+  if (bot.health <= limit) return true;
+  if (!target || bot.stage !== 'hunt') return false;
+  const d = target.pos.distanceTo(bot.pos);
+  // Losing the trade badly while hurt: tactical retreat (clumsy bots often don't notice)
+  if (d < 7 && bot.health < 13 && bot.lastAdvantage < 0.3 + 0.35 * (1 - bot.traits.courage) &&
+      Math.random() < (bot.skill === 1 ? 0.4 : 0.9)) return true;
+  // Two or more fighters coming for it at once
+  const hunters = botEnemiesNear(9).filter(({ e }) => isHuntingBot(e)).length;
+  return hunters >= 2 && bot.health < 12 + bot.traits.courage * 4 && bot.traits.courage < 0.8;
+}
+
+// Starts fighting someone from any stage (remembers what it was doing to go back to it)
+function botEngage(target) {
+  if (bot.stage !== 'hunt') {
+    if (!['flee', 'pillarUp', 'craftWood', 'craftStone', 'smeltIron'].includes(bot.stage)) bot.stageBeforeFight = bot.stage;
+    bot.stage = 'hunt';
+    bot.mine = null;
+    bot.obstacle = null;
+  }
+  if (bot.target !== target) {
+    bot.target = target;
+    bot.reactDelay = bot.traits.reaction;
+    bot.modeTimer = 0;
+  }
+  bot.targetTimer = botSkill().targetDelay;
+}
+
+// Runs every reaction period: re-reads the situation and makes the big decisions
+function botThink() {
+  const ST = STYLE_TUNING[bot.style];
+  // Moods: unpredictable bots change their minds about how to fight now and then
+  if (bot.style === 'unpredictable') {
+    bot.moodTimer -= bot.thinkPeriod;
+    if (bot.moodTimer <= 0) {
+      bot.moodTimer = randRange(8, 20);
+      bot.mood = BOT_STYLES[Math.floor(Math.random() * 3)];
+    }
+  }
+  // Aim wobble drifts like a hand on a mouse
+  bot.aimNoiseTarget = gaussNoise() * bot.traits.aimError;
+
+  const near = botEnemiesNear(24);
+  const target = bot.stage === 'hunt' ? bot.target : null;
+  if (target && entityAlive(target)) bot.lastAdvantage = botAdvantage(target);
+
+  // Danger: get out (from any stage)
+  if (bot.stage !== 'flee' && botShouldFlee(target || (near[0] && near[0].e))) {
+    if (near.length || bot.health <= botSkill().fleeHealth) {
+      bot.fleeing = true;
+      bot.fleeTimer = 0;
+      bot.eatTimer = 0;
+      bot.stageBeforeFlee = bot.stage === 'hunt' && bot.stageBeforeFight ? bot.stageBeforeFight : bot.stage;
+      bot.stageBeforeFight = null;
+      bot.stage = 'flee';
+      bot.lootItem = null;
+      return;
+    }
+  }
+  if (bot.stage === 'flee') return;
+
+  // Someone close while gearing up: fight if it looks winnable (or there's no time to run),
+  // otherwise careful bots slip away
+  if (bot.stage !== 'hunt' && near.length) {
+    const { e, d } = near[0];
+    const engageRange = ST.engage * (bot.style === 'unpredictable' ? randRange(0.7, 1.3) : 1) * (1.4 - 0.4 * botMatchPhase);
+    if (d < engageRange && (isHuntingBot(e) || d < 4 || bot.style === 'aggressive')) {
+      const adv = botAdvantage(e);
+      bot.lastAdvantage = adv;
+      if (adv > 0.9 - bot.traits.courage * 0.5 || d < 3 || bot.style === 'aggressive') botEngage(e);
+      else if (bot.style === 'defensive' && isHuntingBot(e) && d > 5) {
+        bot.fleeing = true;
+        bot.fleeTimer = 0;
+        bot.eatTimer = 0;
+        bot.stageBeforeFlee = bot.stage;
+        bot.stage = 'flee';
+        return;
+      }
+    }
+  }
+
+  // Late in the match, bots that have a real weapon stop gearing up and go fight
+  if (botMatchPhase < 0.35 && bot.stage !== 'hunt' && botHasRealWeapon() &&
+      !['pillarUp', 'craftWood', 'craftStone', 'smeltIron', 'loot'].includes(bot.stage)) {
+    botStartHunting();
+  }
+
+  // Valuable loot on the ground: go get it unless someone dangerous is right there
+  if (!bot.lootItem || !items.includes(bot.lootItem)) {
+    bot.lootItem = null;
+    const busy = near.some(({ e, d }) => d < 5 && isHuntingBot(e));
+    if (!busy || bot.style === 'aggressive') {
+      const it = botFindLoot(bot.stage === 'hunt' && target ? 8 : 18);
+      if (it && !(busy && botItemValue(it.id, it.count) < 40)) {
+        bot.lootItem = it;
+        bot.lootTime = 0;
+      }
+    }
+  }
+}
+
+// Target choice: close, weak, busy fighting someone else, or the one hitting it.
+// Keeps its current target unless another one is clearly better (no flip-flopping).
+function botChooseTarget() {
+  const range = (bot.personality === 'aggressor' ? 80 : 64) * (botMatchPhase < 0.35 ? 2.2 : 1); // spawn circle is 52 out
+  let best = null, bestScore = Infinity, currentScore = Infinity;
+  for (const e of [PLAYER_ENTITY, ...bots]) {
+    if (e === bot || !entityAlive(e) || e === bot.ignoreTarget) continue;
+    const d = e.pos.distanceTo(bot.pos);
+    if (d >= range) continue;
+    const s = combatStats(e);
+    let score = d;
+    if (e === bot.attacker) score -= 10;                                   // revenge
+    if (isHuntingBot(e)) score -= 4;                                       // deal with threats first
+    score += s.health * (bot.skill === 3 || bot.style === 'tactical' ? 0.8 : 0.3); // weak targets
+    if (!e.isPlayer && e.target && e.target !== bot && e.stage === 'hunt' && (bot.style === 'tactical' || bot.skill === 3)) score -= 5; // third party
+    if (!e.isPlayer && e.fleeing && bot.style === 'aggressive') score -= 6; // chase down runners
+    if (bot.style === 'defensive' && !isHuntingBot(e)) score += 8;          // leave others alone
+    if (e === bot.target) currentScore = score;
+    if (score < bestScore) {
+      bestScore = score;
+      best = e;
+    }
+  }
+  if (bot.target && currentScore !== Infinity && currentScore < bestScore + 4) return bot.target;
+  return best;
+}
+
+// Choose a way of moving in a fight (re-chosen after each one runs out)
+function botPickCombatMode(target, flat, stats, myCharge) {
+  const style = bot.style === 'unpredictable' ? bot.mood : bot.style;
+  const T = bot.traits;
+  if (flat > 7) {
+    // Tactical bots come in from the side of a target that is busy or looking away
+    const busy = !target.isPlayer && target.target && target.target !== bot;
+    if ((style === 'tactical' || bot.style === 'unpredictable') && (busy || Math.random() < 0.3)) return ['flank', randRange(0.6, 1.2)];
+    return ['approach', randRange(0.4, 0.9)];
+  }
+  if (flat > 3.7) {
+    if (style === 'defensive' && myCharge < 1 && Math.random() < 0.7) return ['hold', randRange(0.3, 0.7)];
+    if (style === 'tactical' && Math.random() < 0.35) return ['flank', randRange(0.4, 0.8)];
+    return ['approach', randRange(0.3, 0.6)];
+  }
+  // In melee range
+  if (threatensBot(target, stats) && Math.random() < 0.55 * T.dodge) return ['dodge', randRange(0.22, 0.4)];
+  if (bot.justHit && Math.random() < T.wtap) return ['backoff', randRange(0.15, 0.35)];
+  if (bot.style === 'unpredictable' && Math.random() < 0.15) return [Math.random() < 0.5 ? 'backoff' : 'circle', randRange(0.2, 0.6)];
+  switch (style) {
+    case 'aggressive':
+      return Math.random() < 0.7 ? ['pressure', randRange(0.4, 0.9)] : ['circle', randRange(0.4, 1.0)];
+    case 'defensive':
+      return myCharge < 0.8 && Math.random() < 0.6 ? ['backoff', randRange(0.2, 0.4)] : ['hold', randRange(0.3, 0.7)];
+    default:
+      return Math.random() < 0.6 ? ['hold', randRange(0.3, 0.8)] : ['circle', randRange(0.5, 1.2)];
+  }
+}
+
+// Combat footwork: approach (with weaving and sprint-jumps), keep spacing, strafe, dodge,
+// w-tap back after a hit, flank
+function botCombatMove(dt, target, flat, stats, myCharge) {
+  const S = botSkill(), T = bot.traits;
+  const tp = target.pos;
+  const nx = flat > 0.01 ? (tp.x - bot.pos.x) / flat : -Math.sin(bot.yaw);
+  const nz = flat > 0.01 ? (tp.z - bot.pos.z) / flat : -Math.cos(bot.yaw);
+  const sx = -nz, sz = nx; // to the bot's side
+
+  bot.modeTimer -= dt;
+  const wrongRange = (bot.combatMode === 'approach' && flat < 3) || ((bot.combatMode === 'hold' || bot.combatMode === 'circle') && flat > 5);
+  if (bot.modeTimer <= 0 || !bot.combatMode || (wrongRange && bot.modeTimer < 0.2)) {
+    const [mode, time] = botPickCombatMode(target, flat, stats, myCharge);
+    if (mode !== bot.combatMode && (mode === 'circle' || mode === 'hold' || mode === 'dodge') && Math.random() < 0.5) bot.strafeDir = -bot.strafeDir;
+    bot.combatMode = mode;
+    bot.modeTimer = time;
+    bot.justHit = false;
+  }
+  // Strafe direction flips now and then (more often for unpredictable bots)
+  bot.strafeTimer -= dt;
+  if (bot.strafeTimer <= 0) {
+    bot.strafeTimer = bot.style === 'unpredictable' ? randRange(0.3, 0.9) : randRange(0.6, 1.8);
+    if (Math.random() < 0.5) bot.strafeDir = -bot.strafeDir;
+  }
+
+  let fwd = 0, side = 0, speed = WALK_SPEED, jump = false;
+  // Spacing is a reach distance: a target standing higher up has to be approached closer
+  const dy = tp.y - bot.pos.y;
+  const spacing = Math.sqrt(Math.max(0.36, T.spacing * T.spacing - dy * dy));
+  switch (bot.combatMode) {
+    case 'approach': {
+      fwd = 1;
+      bot.weaveClock += dt * randRange(2.5, 3.5);
+      side = Math.sin(bot.weaveClock) * T.weave * (flat > 5 ? 0.5 : 0.25);
+      speed = botChaseSpeed(flat);
+      // Sprint-jumping is faster, like real players (not into a low ceiling)
+      if (bot.skill >= 2 && flat > 4.5 && speed === SPRINT_SPEED && Math.random() < dt * 1.2) jump = true;
+      break;
+    }
+    case 'flank': {
+      // Head for a point beside or behind the target
+      const tyaw = stats.yaw;
+      const bx = -Math.sin(tyaw), bz = -Math.cos(tyaw); // where the target looks
+      const px = tp.x - bx * 2.5 + sx * bot.strafeDir * 2.5, pz = tp.z - bz * 2.5 + sz * bot.strafeDir * 2.5;
+      const dx = px - bot.pos.x, dz = pz - bot.pos.z, d = Math.hypot(dx, dz) || 1;
+      fwd = (dx * nx + dz * nz) / d;
+      side = (dx * sx + dz * sz) / d;
+      speed = botChaseSpeed(flat);
+      if (flat < 3) bot.modeTimer = 0;
+      break;
+    }
+    case 'pressure':
+      fwd = flat > Math.min(2, spacing) ? 1 : 0.2;
+      side = bot.strafeDir * 0.35 * S.strafe;
+      speed = bot.skill >= 2 ? SPRINT_SPEED : WALK_SPEED; // sprint hits, like real players
+      break;
+    case 'hold':
+      fwd = Math.max(-1, Math.min(1, (flat - (myCharge > 0.9 ? spacing - 0.4 : spacing + 0.4)) * 1.5));
+      side = bot.strafeDir * 0.7 * S.strafe;
+      break;
+    case 'circle':
+      fwd = Math.max(-0.6, Math.min(0.6, (flat - spacing) * 1.2));
+      side = bot.strafeDir * S.strafe;
+      break;
+    case 'backoff':
+      fwd = -1;
+      side = bot.strafeDir * 0.4;
+      break;
+    case 'dodge':
+      fwd = -0.5;
+      side = bot.strafeDir * 1.2;
+      if (bot.skill >= 2 && Math.random() < 0.3) jump = true;
+      break;
+  }
+  // Random hops (clumsy and unpredictable bots hop around more)
+  if (bot.onGround && Math.random() < dt * T.jumpy * 0.8) jump = true;
+  const mx = nx * fwd + sx * side, mz = nz * fwd + sz * side;
+  const m = Math.hypot(mx, mz);
+  botMoveDir(mx, mz, m > 0.05 ? speed * Math.min(1, m) : 0);
+  const headroom = !isSolid(Math.floor(bot.pos.x), Math.floor(bot.pos.y + 2.2), Math.floor(bot.pos.z));
+  // No jumping toward lava or a cliff (a jump can't be steered much)
+  const safeLanding = !botHazardAt(bot.pos.x + bot.wantX * 0.5, bot.pos.z + bot.wantZ * 0.5);
+  if (jump && bot.onGround && headroom && safeLanding) bot.wantJump = true;
+}
+
+// No target in sight: wander toward the middle in a natural way, looking around, eating
+function botIdle(dt) {
+  bot.blocking = null;
+  bot.critJump = null;
+  bot.combatMode = null;
+  // Heal up while it's quiet
+  if (bot.health < 16 && botEat(dt)) {
+    botStop();
+    return;
+  }
+  bot.heldId = botWeapon();
+  bot.idlePause -= dt;
+  if (bot.idlePause > 0) {
+    // Stopped for a moment, looking around
+    botStop();
+    bot.yaw += Math.sin(bot.sprintClock * 1.7) * dt * 1.5;
+    return;
+  }
+  if (Math.random() < dt * 0.08) bot.idlePause = randRange(0.5, 1.6);
+  const toMiddle = Math.hypot(ARENA_X + 0.5 - bot.pos.x, ARENA_Z + 0.5 - bot.pos.z);
+  if (toMiddle > 6) {
+    // Wander on a curved path instead of a straight line
+    bot.weaveClock += dt * 0.4;
+    const off = Math.sin(bot.weaveClock) * Math.min(12, toMiddle * 0.3);
+    const dx = ARENA_X + 0.5 - bot.pos.x, dz = ARENA_Z + 0.5 - bot.pos.z;
+    const tx = ARENA_X + 0.5 - dz / toMiddle * off, tz = ARENA_Z + 0.5 + dx / toMiddle * off;
+    botSteer(tx, tz, bot.personality === 'aggressor' || bot.style === 'aggressive' ? botTravelSpeed() : WALK_SPEED);
+    botMoveDir(bot.wantX, bot.wantZ, Math.hypot(bot.wantX, bot.wantZ));
+    if (bot.onGround && Math.random() < dt * bot.traits.jumpy) bot.wantJump = true;
+  } else {
+    botStop();
+  }
+}
+
+// The fight itself: target choice, aiming, footwork, shield, attack timing and crits
+function botHunt(dt) {
+  const S = botSkill(), T = bot.traits;
+  bot.heldId = botWeapon();
+  bot.targetTimer -= dt;
+  if (bot.targetTimer <= 0 || !bot.target || !entityAlive(bot.target)) {
+    bot.targetTimer = S.targetDelay * randRange(0.7, 1.3);
+    const t = botChooseTarget();
+    if (t !== bot.target) {
+      bot.target = t;
+      bot.reactDelay = T.reaction;   // takes a moment to react to a new enemy
+      bot.modeTimer = 0;
+      bot.unreachTime = 0;
+    }
+  }
+  const target = bot.target;
+  const bx = Math.floor(bot.pos.x), bz = Math.floor(bot.pos.z), fy = Math.floor(bot.pos.y + 0.01);
+  // Stuck underground (fell into a cave) with nobody down here? Climb back up first
+  const surfaceY = terrainHeight(bx, bz);
+  if (fy < surfaceY - 3 && (!target || target.pos.y > bot.pos.y + 3) &&
+      botBest([BLOCK.DIRT, BLOCK.COBBLESTONE, BLOCK.COBBLED_DEEPSLATE, BLOCK.PLANKS, BLOCK.LOG])) {
+    bot.digStartY = surfaceY;
+    bot.stage = 'pillarUp';
+    bot.blocking = null;
+    return;
+  }
+  if (!target) {
+    // Nobody left nearby: go back to gearing up if it was interrupted, otherwise wander
+    bot.noTargetTime += dt;
+    if (bot.stageBeforeFight && bot.noTargetTime > 2) {
+      bot.stage = bot.stageBeforeFight;
+      bot.stageBeforeFight = null;
+      bot.target = null;
+      return;
+    }
+    botIdle(dt);
+    return;
+  }
+  bot.noTargetTime = 0;
+  const tp = target.pos;
+  const stats = combatStats(target);
+  const dist = bot.pos.distanceTo(tp);
+  const flat = Math.hypot(tp.x - bot.pos.x, tp.z - bot.pos.z);
+
+  // A target it can't get to (way up on a pillar, across a gap): give up on it for a while
+  if (flat < 4 && tp.y - bot.pos.y > 2.5 && dist >= BOT_ATTACK_RANGE) bot.unreachTime += dt;
+  else bot.unreachTime = Math.max(0, bot.unreachTime - dt);
+  if (bot.unreachTime > 5) {
+    bot.ignoreTarget = target;
+    bot.ignoreTimer = 12;
+    bot.target = null;
+    bot.unreachTime = 0;
+    return;
+  }
+
+  // Smart bots take out an axe against a raised shield (it knocks the shield down)
+  if (S.smart && stats.blocking) {
+    const axe = botBestTool('axe');
+    if (axe !== null) bot.heldId = axe;
+  }
+
+  // Aim: turn toward where the target will be, with a bit of hand wobble
+  bot.aimNoise += (bot.aimNoiseTarget - bot.aimNoise) * Math.min(1, dt * 4);
+  const ax = tp.x + stats.vel.x * T.lead, az = tp.z + stats.vel.z * T.lead;
+  const aimYaw = Math.atan2(-(ax - bot.pos.x), -(az - bot.pos.z)) + bot.aimNoise;
+  const aimPitch = Math.atan2(tp.y + 1.3 - (bot.pos.y + EYE_HEIGHT), Math.max(0.3, flat));
+  botTurnToward(aimYaw, aimPitch, dt);
+
+  const cooldown = attackCooldownTime(bot.heldId);
+  const myCharge = Math.min(1, bot.attackTimer / cooldown);
+  // Far away: plain chasing (finds its way with the normal steering); close: footwork
+  if (flat > 9) {
+    const yaw = bot.yaw;
+    botSteer(tp.x, tp.z, botChaseSpeed(flat));
+    bot.yaw = yaw; // keep turning smoothly instead of snapping
+    botMoveDir(bot.wantX, bot.wantZ, Math.hypot(bot.wantX, bot.wantZ)); // around lava and cliffs
+    if (bot.skill >= 2 && bot.onGround && flat > 12 && Math.random() < dt * 0.8 &&
+        !isSolid(bx, Math.floor(bot.pos.y + 2.2), bz) &&
+        !botHazardAt(bot.pos.x + bot.wantX * 0.5, bot.pos.z + bot.wantZ * 0.5)) bot.wantJump = true; // sprint-jumping
+  } else {
+    botCombatMove(dt, target, flat, stats, myCharge);
+  }
+
+  // Shield up between its own hits (smart bots, and careful bots that own one), not against axes
+  const usesShield = (S.smart || (bot.style === 'defensive' && bot.skill >= 2)) && botCount(ITEM.SHIELD) > 0;
+  if (usesShield && bot.shieldCooldown <= 0) {
+    const wantBlock = dist < 5 && bot.critJump === null && !isAxe(heldWeaponOf(target)) &&
+      myCharge < 0.85 && (stats.charge > 0.6 || bot.style === 'defensive');
+    if (wantBlock && !bot.blocking) bot.blocking = { time: 0 };
+    else if (!wantBlock) bot.blocking = null;
+  } else {
+    bot.blocking = null;
+  }
+  if (bot.blocking) {
+    bot.wantX *= 0.3;
+    bot.wantZ *= 0.3;
+  }
+
+  // Still reacting to a new enemy: no swinging yet
+  if (bot.reactDelay > 0) {
+    bot.reactDelay -= dt;
+    return;
+  }
+
+  // Is the crosshair on the target, with nothing in between?
+  const onTarget = () => {
+    const trueYaw = Math.atan2(-(tp.x - bot.pos.x), -(tp.z - bot.pos.z));
+    return Math.abs(wrapAngle(trueYaw - bot.yaw)) < Math.atan2(0.45, Math.max(0.6, flat)) + 0.06;
+  };
+  const lineClear = () => {
+    const origin = new THREE.Vector3(bot.pos.x, bot.pos.y + EYE_HEIGHT, bot.pos.z);
+    const to = new THREE.Vector3(tp.x, tp.y + 1, tp.z);
+    const dir = to.clone().addScaledVector(origin, -1);
+    const len = Math.hypot(dir.x, dir.y, dir.z);
+    dir.multiplyScalar(1 / len);
+    return raycastBlock(origin, dir, len) ? null : dir;
+  };
+  const attack = (dir, crit) => {
+    const charge = Math.min(1, bot.attackTimer / cooldown);
+    botSwing();
+    bot.attackTimer = 0;
+    // Next swing: how much charge it waits for (clumsy bots often spam early)
+    bot.wantCharge = randRange(S.charge[0], S.charge[1]);
+    bot.critJump = null;
+    bot.blocking = null;
+    bot.justHit = true;
+    if (bot.combatMode !== 'dodge') bot.modeTimer = Math.min(bot.modeTimer, 0.05);
+    if (Math.random() < S.miss) return; // a sloppy swing past the target
+    botHit(target, dir, crit, charge);
+    // An aggressor that just got a kill goes off to gear up
+    if (target.isPlayer ? state === 'dead' : target.dead) botStartRegroup();
+  };
+
+  if (bot.critJump !== null) {
+    // Jumped for a critical hit: strike while falling
+    bot.critJump += dt;
+    if (!bot.onGround && bot.vel.y < 0 && dist < BOT_ATTACK_RANGE && onTarget()) {
+      const dir = lineClear();
+      if (dir) attack(dir, true);
+    } else if (bot.critJump > 0.9 || (bot.onGround && bot.critJump > 0.2)) {
+      bot.critJump = null; // landed without a chance: next try hits normally
+    }
+  } else if (bot.skill === 1 && myCharge >= bot.wantCharge && dist < BOT_ATTACK_RANGE + 0.6 && !onTarget()) {
+    // Clumsy bots spam-click: swinging before the crosshair is on the target just whiffs
+    botSwing();
+    bot.attackTimer = 0;
+    bot.wantCharge = randRange(S.charge[0], S.charge[1]);
+  } else if (myCharge >= bot.wantCharge && dist < BOT_ATTACK_RANGE && onTarget()) {
+    const dir = lineClear();
+    if (dir) {
+      const headroom = !isSolid(bx, Math.floor(bot.pos.y + 2.2), bz);
+      if (bot.onGround && headroom && myCharge >= 0.95 && Math.random() < T.critJump && !bot.blocking && dist < 2.6) {
+        bot.wantJump = true;
+        bot.critJump = 0;
+      } else {
+        attack(dir, false);
+      }
+    }
+  }
 }
 
 // --- the bot's plan, one stage at a time ---
@@ -10507,130 +11260,16 @@ function updateBotPlan(dt) {
       break;
     }
 
-    case 'hunt': {
-      const S = botSkill();
-      bot.heldId = botWeapon();
-      // Pick who to fight: whoever hit it last, otherwise the nearest player or bot
-      bot.targetTimer -= dt;
-      if (bot.targetTimer <= 0 || !bot.target || !entityAlive(bot.target)) {
-        bot.targetTimer = S.targetDelay;
-        bot.target = botChooseTarget();
-      }
-      const target = bot.target;
-      // Stuck underground (fell into a cave) with nobody down here? Climb back up first
-      const surfaceY = terrainHeight(bx, bz);
-      if (fy < surfaceY - 3 && (!target || target.pos.y > bot.pos.y + 3) &&
-          botBest([BLOCK.DIRT, BLOCK.COBBLESTONE, BLOCK.COBBLED_DEEPSLATE, BLOCK.PLANKS, BLOCK.LOG])) {
-        bot.digStartY = surfaceY;
-        bot.stage = 'pillarUp';
-        bot.blocking = null;
-        break;
-      }
-      if (!target) {
-        bot.blocking = null;
-        bot.critJump = null;
-        // Nobody in sight: head for the middle to find someone (aggressors hurry)
-        const toMiddle = Math.hypot(ARENA_X + 0.5 - bot.pos.x, ARENA_Z + 0.5 - bot.pos.z);
-        if (toMiddle > 6) botSteer(ARENA_X + 0.5, ARENA_Z + 0.5, bot.personality === 'aggressor' ? botTravelSpeed() : WALK_SPEED);
-        else botStop();
-        break;
-      }
-      const tp = target.pos;
-      const dist = bot.pos.distanceTo(tp);
-      const flat = Math.hypot(tp.x - bot.pos.x, tp.z - bot.pos.z);
-
-      // Smart bots take out an axe against a raised shield (it knocks the shield down)
-      const targetBlocking = target.isPlayer ? shieldUp() : botShieldUp(target);
-      if (S.smart && targetBlocking) {
-        const axe = botBestTool('axe');
-        if (axe !== null) bot.heldId = axe;
-      }
-
-      if (flat > 1.2) botSteer(tp.x, tp.z, botChaseSpeed(flat));
-      else botStop();
-      // Smart bots circle-strafe around their target at close range
-      if (S.smart && flat < 3.5 && flat > 0.8) {
-        bot.strafeTimer -= dt;
-        if (bot.strafeTimer <= 0) {
-          bot.strafeTimer = 0.8 + Math.random() * 1.2;
-          bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
-        }
-        const nx = (tp.x - bot.pos.x) / flat, nz = (tp.z - bot.pos.z) / flat;
-        bot.wantX += -nz * bot.strafeDir * 2.2;
-        bot.wantZ += nx * bot.strafeDir * 2.2;
-      }
-      botLookAt(tp.x, tp.y + EYE_HEIGHT, tp.z);
-
-      const cooldown = attackCooldownTime(bot.heldId);
-      const ready = bot.attackTimer >= cooldown + bot.attackPause;
-
-      // Smart bots hold their shield up between their own hits (not against an axe)
-      if (S.smart && botCount(ITEM.SHIELD) > 0 && bot.shieldCooldown <= 0) {
-        const wantBlock = dist < 5 && bot.critJump === null && !isAxe(heldWeaponOf(target)) &&
-          bot.attackTimer < cooldown + bot.attackPause - 0.15;
-        if (wantBlock && !bot.blocking) bot.blocking = { time: 0 };
-        else if (!wantBlock) bot.blocking = null;
-      } else {
-        bot.blocking = null;
-      }
-      if (bot.blocking) {
-        // Walking slowly behind the shield
-        bot.wantX *= 0.3;
-        bot.wantZ *= 0.3;
-      }
-
-      // Nothing in the way between the eyes and the target?
-      const lineClear = () => {
-        const origin = new THREE.Vector3(bot.pos.x, bot.pos.y + EYE_HEIGHT, bot.pos.z);
-        const to = new THREE.Vector3(tp.x, tp.y + 1, tp.z);
-        const dir = to.clone().addScaledVector(origin, -1);
-        const len = Math.hypot(dir.x, dir.y, dir.z);
-        dir.multiplyScalar(1 / len);
-        return raycastBlock(origin, dir, len) ? null : dir;
-      };
-      const attack = (dir, crit) => {
-        botSwing();
-        bot.attackTimer = 0;
-        bot.attackPause = S.pause[0] + Math.random() * (S.pause[1] - S.pause[0]); // human-like pause
-        bot.critJump = null;
-        bot.blocking = null;
-        if (Math.random() < S.miss) return; // clumsy bots sometimes swing past
-        botHit(target, dir, crit);
-        // An aggressor that just got a kill goes off to gear up
-        if (target.isPlayer ? state === 'dead' : target.dead) botStartRegroup();
-      };
-
-      if (bot.critJump !== null) {
-        // Smart bot jumped for a critical hit: strike while falling
-        bot.critJump += dt;
-        if (!bot.onGround && bot.vel.y < 0 && dist < BOT_ATTACK_RANGE) {
-          const dir = lineClear();
-          if (dir) attack(dir, true);
-        } else if (bot.critJump > 0.9 || (bot.onGround && bot.critJump > 0.2)) {
-          bot.critJump = null; // landed without a chance: next try hits normally
-          bot.attackPause = 0;
-        }
-      } else if (ready && dist < BOT_ATTACK_RANGE) {
-        const dir = lineClear();
-        if (dir) {
-          const headroom = !isSolid(Math.floor(bot.pos.x), Math.floor(bot.pos.y + 2.2), Math.floor(bot.pos.z));
-          if (S.smart && bot.onGround && headroom && bot.attackPause > 0) {
-            bot.blocking = null;
-            bot.wantJump = true;
-            bot.critJump = 0;
-          } else {
-            attack(dir, false);
-          }
-        }
-      }
+    case 'hunt':
+      botHunt(dt);
       break;
-    }
   }
 }
 
 // The bot hits a player or another bot
-function botHit(target, dir, crit = false) {
-  let dmg = weaponDamage(bot.heldId);
+function botHit(target, dir, crit = false, charge = 1) {
+  // Same charge rule as the player: half-charged swings do much less damage
+  let dmg = chargedDamage(weaponDamage(bot.heldId), charge);
   const superId = isSuper(bot.heldId) ? bot.heldId : null;
   if (superId !== null) dmg = superBonusDamage(superId, bot, target, dmg);
   if (crit) {
@@ -10654,33 +11293,18 @@ function botHit(target, dir, crit = false) {
   }
 }
 
-// Nearest living player or bot (the one that hit it last comes first)
-function botChooseTarget() {
-  const range2 = (bot.personality === 'aggressor' ? 80 : 64) ** 2; // the spawn circle is 52 blocks out
-  if (bot.attacker && entityAlive(bot.attacker) && bot.attacker.pos.distanceToSquared(bot.pos) < range2) return bot.attacker;
-  let best = null, bestScore = Infinity;
-  for (const e of [PLAYER_ENTITY, ...bots]) {
-    if (e === bot || !entityAlive(e)) continue;
-    const d2 = e.pos.distanceToSquared(bot.pos);
-    if (d2 >= range2) continue;
-    // Nearest first; smart bots also prefer targets with little health left
-    let score = Math.sqrt(d2);
-    if (botSkill().smart) score += (e.isPlayer ? player.health : e.health) * 0.75;
-    if (score < bestScore) {
-      bestScore = score;
-      best = e;
-    }
-  }
-  return best;
-}
-
-// Low on health: run away from the threat, eating food if it has any
+// Getting out of a fight: run from the threats (zig-zagging, sprint-jumping, around lava and
+// cliffs), eat on the run, and come back once healed up or safe
 function updateBotFlee(dt) {
   bot.fleeTimer += dt;
-  const threat = bot.attacker && entityAlive(bot.attacker) ? bot.attacker : botChooseTarget();
-  if (bot.health >= BOT_RECOVER_HEALTH || bot.fleeTimer > 25) {
+  const near = botEnemiesNear(30);
+  const threat = bot.attacker && entityAlive(bot.attacker) && bot.attacker.pos.distanceTo(bot.pos) < 30 ? bot.attacker
+    : near.length ? near[0].e : null;
+  const safe = !threat || threat.pos.distanceTo(bot.pos) > 24;
+  if (bot.health >= BOT_RECOVER_HEALTH || bot.fleeTimer > 25 || (safe && bot.fleeTimer > 4 && bot.health >= 10)) {
     bot.fleeing = false;
     bot.stage = bot.stageBeforeFlee || 'hunt';
+    if (bot.stage === 'flee') bot.stage = 'hunt';
     // A hurt aggressor gears up before it fights again
     botStartRegroup();
     return;
@@ -10688,6 +11312,8 @@ function updateBotFlee(dt) {
   // Fleeing bots don't stop to dig: they hop over steps, and if a wall keeps them stuck they
   // run off sideways for a moment
   bot.obstacle = null;
+  bot.blocking = null;
+  bot.critJump = null;
   if (bot.fleeBlocked > 0.3) bot.forceJump = true;
   if (bot.fleeBlocked > 0.9) {
     bot.fleeTurn = (Math.random() < 0.5 ? -1 : 1) * Math.PI / 2;
@@ -10695,29 +11321,39 @@ function updateBotFlee(dt) {
     bot.fleeBlocked = 0;
   }
   bot.fleeTurnTimer = Math.max(0, (bot.fleeTurnTimer || 0) - dt);
-  if (threat) {
-    let dx = bot.pos.x - threat.pos.x, dz = bot.pos.z - threat.pos.z;
+  if (threat && !safe) {
+    // Away from all close threats at once (weighted by how close they are)
+    let dx = 0, dz = 0;
+    for (const { e, d } of near) {
+      if (d > 16) break;
+      const w = 1 / Math.max(1, d);
+      dx += (bot.pos.x - e.pos.x) * w;
+      dz += (bot.pos.z - e.pos.z) * w;
+    }
+    if (Math.hypot(dx, dz) < 0.01) {
+      dx = bot.pos.x - threat.pos.x;
+      dz = bot.pos.z - threat.pos.z;
+    }
     if (bot.fleeTurnTimer > 0) {
       const c = Math.cos(bot.fleeTurn), sn = Math.sin(bot.fleeTurn);
       [dx, dz] = [dx * c - dz * sn, dx * sn + dz * c];
     }
+    // Zig-zag a little so it is harder to follow
+    bot.weaveClock += dt * 2.2;
     const d = Math.hypot(dx, dz) || 1;
-    botSteer(bot.pos.x + dx / d * 10, bot.pos.z + dz / d * 10, botChaseSpeed(10));
+    const z = Math.sin(bot.weaveClock) * 0.35 * (bot.skill >= 2 ? 1 : 0.3);
+    const ux = dx / d, uz = dz / d;
+    const mx = ux - uz * z, mz = uz + ux * z;
+    botMoveDir(mx, mz, botChaseSpeed(10));
+    bot.yaw += wrapAngle(Math.atan2(-mx, -mz) - bot.yaw) * Math.min(1, dt * 8);
+    // Sprint-jumping away (skilled bots)
+    if (bot.skill >= 2 && bot.onGround && Math.random() < dt * 1.5 &&
+        !isSolid(Math.floor(bot.pos.x), Math.floor(bot.pos.y + 2.2), Math.floor(bot.pos.z))) bot.wantJump = true;
   } else {
     botStop();
   }
-  // Eat on the run: each food item takes 1.6 s and heals a bit
-  const food = [...bot.items].find(([id, n]) => n > 0 && isFood(id));
-  if (food) {
-    bot.eatTimer += dt;
-    bot.heldId = food[0];
-    if (bot.eatTimer >= EAT_TIME) {
-      bot.eatTimer = 0;
-      botTake(food[0]);
-      bot.health = Math.min(BOT_MAX_HEALTH, bot.health + Math.ceil(FOODS[food[0]].food / 2));
-      if (botVolume() > 0) playBurpSound();
-    }
-  }
+  // Eat on the run
+  if (!botEat(dt)) bot.heldId = botWeapon();
 }
 
 function updateBot(dt) {
@@ -10776,20 +11412,31 @@ function updateBot(dt) {
     }
   }
 
-  // Slow natural healing
+  // Slow natural healing (faster for a few seconds after a golden apple)
+  bot.regenBoost = Math.max(0, bot.regenBoost - dt);
   bot.regenTimer += dt;
-  if (bot.regenTimer >= 4) {
+  if (bot.regenTimer >= (bot.regenBoost > 0 ? 1.25 : 4)) {
     bot.regenTimer = 0;
     bot.health = Math.min(BOT_MAX_HEALTH, bot.health + 1);
   }
+  bot.ignoreTimer -= dt;
+  if (bot.ignoreTimer <= 0) bot.ignoreTarget = null;
 
-  // Low health: switch to running away
-  if (!bot.fleeing && bot.health <= botSkill().fleeHealth) {
+  // Thinking: big decisions (fight, flee, loot) happen at the bot's own reaction speed
+  bot.thinkTimer -= dt;
+  if (bot.thinkTimer <= 0) {
+    bot.thinkPeriod = bot.traits.reaction * randRange(0.7, 1.3);
+    bot.thinkTimer = bot.thinkPeriod;
+    botThink();
+  }
+  // Low health always means running away (even between thoughts)
+  if (!bot.fleeing && bot.health <= botSkill().fleeHealth + STYLE_TUNING[bot.style].fleeAdj - 1) {
     bot.fleeing = true;
     bot.fleeTimer = 0;
     bot.eatTimer = 0;
-    bot.stageBeforeFlee = bot.stage;
+    bot.stageBeforeFlee = bot.stage === 'hunt' && bot.stageBeforeFight ? bot.stageBeforeFight : bot.stage;
     bot.stage = 'flee';
+    bot.lootItem = null;
   }
 
   // Pick up items lying nearby (wearing any armor it finds)
@@ -10806,8 +11453,37 @@ function updateBot(dt) {
   if (bot.stage === 'flee') {
     bot.wantJump = false;
     updateBotFlee(dt);
+  } else if (bot.lootItem && items.includes(bot.lootItem) && bot.lootTime < 12 && !bot.obstacle) {
+    // Going for valuable loot on the ground (picked up by the loop above when it gets there)
+    bot.wantJump = false;
+    bot.lootTime += dt;
+    const it = bot.lootItem;
+    bot.blocking = null;
+    bot.heldId = botWeapon();
+    botSteer(it.pos.x, it.pos.z, Math.hypot(it.pos.x - bot.pos.x, it.pos.z - bot.pos.z) > 4 ? botTravelSpeed() : WALK_SPEED);
+    if (bot.wantX || bot.wantZ) botMoveDir(bot.wantX, bot.wantZ, Math.hypot(bot.wantX, bot.wantZ));
   } else {
+    bot.lootItem = null;
     updateBotBrain(dt);
+  }
+  // In lava (knocked in, or slipped): get out toward the nearest safe ground, before anything else
+  const inLava = getBlock(Math.floor(bot.pos.x), Math.floor(bot.pos.y + 0.2), Math.floor(bot.pos.z)) === BLOCK.LAVA ||
+    getBlock(Math.floor(bot.pos.x), Math.floor(bot.pos.y - 0.3), Math.floor(bot.pos.z)) === BLOCK.LAVA;
+  if (inLava) {
+    let best = null;
+    for (let r = 1; r <= 4 && !best; r++) {
+      for (let k = 0; k < 8 && !best; k++) {
+        const a = k * Math.PI / 4;
+        const x = bot.pos.x - Math.sin(a) * r, z = bot.pos.z - Math.cos(a) * r;
+        if (!botHazardAt(x, z) && getBlock(Math.floor(x), Math.floor(bot.pos.y + 0.2), Math.floor(z)) !== BLOCK.LAVA) best = [x, z];
+      }
+    }
+    if (best) {
+      const dx = best[0] - bot.pos.x, dz = best[1] - bot.pos.z, d = Math.hypot(dx, dz) || 1;
+      bot.wantX = dx / d * SPRINT_SPEED;
+      bot.wantZ = dz / d * SPRINT_SPEED;
+      bot.forceJump = true;
+    }
   }
   // Frozen bots can't move or attack
   if (bot.frozenTime > 0) {
@@ -10834,6 +11510,7 @@ function updateBot(dt) {
   }
   const blocked = moveEntity(bot, dt);
   bot.fleeBlocked = bot.stage === 'flee' && blocked ? (bot.fleeBlocked || 0) + dt : 0;
+  bot.combatBlocked = bot.stage === 'hunt' && blocked ? bot.combatBlocked + dt : 0;
   if (blocked && !bot.obstacle) botHandleObstacle();
 
   // Unstick: if it has wanted to move for a while without getting anywhere, jump or give up the tree
@@ -10879,6 +11556,7 @@ function respawnDeadBots() {
 
 // Updates every bot
 function updateBots(dt) {
+  botMatchPhase = (bots.filter((b) => !b.dead).length + (entityAlive(PLAYER_ENTITY) ? 1 : 0)) / (BOT_COUNT + 1);
   for (const b of bots.slice()) {
     bot = b;
     updateBot(dt);
@@ -11016,12 +11694,21 @@ function hurtBot(b, damage, dir, attacker = PLAYER_ENTITY) {
     const weapon = attacker.isPlayer ? heldSuperId() : isSuper(attacker.heldId) ? attacker.heldId : null;
     announceDeath(b.name, attacker === EXPLOSION_SOURCE ? 'blew up' : 'was slain by ' + (attacker.name || 'something') +
       (weapon !== null && weapon !== undefined ? ' using ' + SUPER[weapon].name : ''));
-  } else if (!b.fleeing && b.stage !== 'hunt') {
-    // Getting hit makes it fight back right away
+  } else if (!b.fleeing && b.stage !== 'hunt' && (attacker.isPlayer || bots.includes(attacker))) {
+    // Getting hit makes it fight back (after a moment to react), then go back to what it was doing
+    if (!['pillarUp', 'craftWood', 'craftStone', 'smeltIron'].includes(b.stage)) b.stageBeforeFight = b.stage;
     b.stage = 'hunt';
     b.mine = null;
     b.obstacle = null;
+    b.lootItem = null;
     b.target = attacker;
+    b.reactDelay = b.traits.reaction;
+    b.modeTimer = 0;
+  } else if (b.stage === 'hunt' && b.target !== attacker && (attacker.isPlayer || bots.includes(attacker)) && Math.random() < 0.6) {
+    // Hit by someone else mid-fight: often turns on the new attacker
+    b.target = attacker;
+    b.reactDelay = b.traits.reaction * 0.6;
+    b.modeTimer = 0;
   }
   return true;
 }
@@ -13294,9 +13981,10 @@ function updateAdminView(dt) {
       b.dead ? 'DEAD' : '',
     ].filter(Boolean).join(', ');
     const loot = [...b.items].filter(([, n]) => n > 0).length;
-    return `<div class="adm-bot">${slot.name}  ${b.personality}  <span class="skill${b.skill}">skill ${b.skill}/3 (${sk.name})</span>\n` +
+    return `<div class="adm-bot">${slot.name}  ${b.personality}/${b.style}  <span class="skill${b.skill}">skill ${b.skill}/3 (${sk.name})</span>\n` +
       `  hp ${Math.max(0, b.health).toFixed(1)}/${BOT_MAX_HEALTH}  armor ${armorPts}  stage ${b.stage}\n` +
-      `  target ${target}  holding ${held}  items ${loot} kinds` +
+      `  target ${target}  holding ${held}  items ${loot} kinds\n` +
+      `  move ${b.stage === 'hunt' ? b.combatMode || '-' : '-'}  edge ${b.lastAdvantage.toFixed(2)}${b.lootItem ? '  going for ' + BLOCK_NAMES[b.lootItem.id] : ''}` +
       (flags ? `\n  <span class="dim">${flags}</span>` : '') + '</div>';
   }).join('') + (rest > 0 ? `<div class="adm-bot dim">...and ${rest} more</div>` : '');
 }
@@ -13327,7 +14015,7 @@ function updateDebug(dt) {
   const p = player.pos;
   const yawDeg = ((-player.yaw * 180 / Math.PI) % 360 + 360) % 360;
   debugEl.textContent =
-    `Mine Clone (phase 23)\n` +
+    `Mine Clone (phase 24)\n` +
     `${fps} fps\n` +
     `XYZ: ${p.x.toFixed(3)} / ${(p.y - Y_DISPLAY_OFFSET).toFixed(3)} / ${p.z.toFixed(3)}\n` +
     `Block: ${Math.floor(p.x)} ${Math.floor(p.y) - Y_DISPLAY_OFFSET} ${Math.floor(p.z)}\n` +
